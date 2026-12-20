@@ -140,6 +140,15 @@ header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-to
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--surface); border-radius: 20px 20px 0 0; max-height: 88vh; overflow-y: auto; padding: 8px 16px calc(20px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .22s ease; max-width: 560px; margin: 0 auto; }
 .sheet.open { transform: none; }
 .scrim.open { display: block; }
+.sheet-head { position: sticky; top: -8px; z-index: 1; background: var(--surface); display: flex; align-items: flex-start; gap: 12px; padding: 4px 0 8px; margin-top: -4px; }
+.sheet-head > div { flex: 1; min-width: 0; }
+.xbtn { flex: none; width: 40px; height: 40px; border-radius: 999px; border: 0; background: var(--surface-2); color: var(--text); font-size: 22px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
+.xbtn:focus-visible, .back:focus-visible, .chip:focus-visible, .tx:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ibx-tap { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; }
+.ibx-tap .ibx-name::after { content: " ›"; color: var(--text-3); }
+.ibx-list { margin: 4px 0 10px; }
+.ibx-list .day { margin-top: 8px; }
+.cat.link { cursor: pointer; }
 .grab { width: 40px; height: 4px; border-radius: 4px; background: var(--line); margin: 4px auto 12px; }
 .sheet h3 { margin: 0 0 2px; font-size: 18px; }
 .sheet .sub { color: var(--text-2); font-size: 13.5px; margin-bottom: 14px; word-break: break-word; }
@@ -347,10 +356,11 @@ const GATEWAY = /PAYPRO|PAYU|AUTOPAY|PAYNOW|NUVEI|PRZELEWY24|DOTPAY|TPAY|BLUE ME
    Stan + zapis w telefonie
    ============================================================ */
 const KEY = "fh.v1";
-const DEFAULT_STATE = { txns: {}, accounts: {}, owner: "", merchantCat: {}, txCat: {}, notes: {}, tennis: { rate: 100, summer: 80, ms: 15 }, startDate: "2026-09-01" };
+const DEFAULT_STATE = { txns: {}, accounts: {}, owner: "", merchantCat: {}, txCat: {}, notes: {}, tennis: { rate: 100, summer: 80, ms: 15 }, bank: { url: "https://finanse-bank.wardasiu.workers.dev", token: "", lastPull: 0, status: null }, startDate: "2026-09-01" };
 let S = load();
 S.tennis = Object.assign({ rate: 100, summer: 80, ms: 15 }, S.tennis);
 S.notes ||= {};
+S.bank = Object.assign({ url: "https://finanse-bank.wardasiu.workers.dev", token: "", lastPull: 0, status: null }, S.bank);
 const ui = { view: "overview", month: null, acc: "all", catDetail: null, q: "" };
 
 function load() {
@@ -474,6 +484,7 @@ function importParsed(p) {
   }
   let added = 0;
   for (const t of p.txns) { if (!before.has(t.id)) added++; S.txns[t.id] = t; }
+  dedupeBank();
   save();
   return { added, total: p.txns.length };
 }
@@ -707,6 +718,7 @@ function overview() {
   const tennis = byCat.tennis;
 
   return `
+  ${expiringConsent() ? `<button class="banner" data-go="settings">🏦 Zgoda banku wygasa ${expiringConsent()}. Stuknij, żeby ją odnowić (logowanie w Moje ING).</button>` : ""}
   ${unknown ? `<button class="banner" data-go="inbox">❓ <b>${unknown.m.size}</b> ${plural(unknown.m.size, "sklep czeka", "sklepy czekają", "sklepów czeka")} na kategorię (${money(unknown.sum)}). Stuknij, żeby przypisać.</button>` : ""}
   <div class="card">
     <div class="hero-label">Wydatki · ${ui.month ? monthName(ui.month) : "cały okres"}</div>
@@ -799,13 +811,13 @@ function catDetailView(cat) {
   <div class="card">
     <h2>Gdzie</h2>
     ${ms.map(m => `
-      <div class="cat" style="cursor:default">
+      <button class="cat link" data-merchant="${esc(m.name)}">
         <span class="ico" style="font-size:13px;font-weight:700">${esc(m.name.slice(0, 2).toUpperCase())}</span>
         <span class="cat-name">${esc(m.name)}</span>
         <span class="cat-amt num">${money(m.sum)}</span>
         <span class="cat-meta"><span class="track"><span class="fill" style="width:${(m.sum / max * 100).toFixed(1)}%"></span></span>
         <span class="cat-sub num">${m.n}× · śr. ${money(m.sum / m.n)}</span></span>
-      </div>`).join("")}
+      </button>`).join("")}
   </div>
   <h2 style="font-size:13px;color:var(--text-2);text-transform:uppercase;letter-spacing:.04em;margin:18px 4px 0">Płatności</h2>
   ${txList(list)}`;
@@ -843,11 +855,14 @@ function inboxView() {
   const ms = Object.values(byM).sort((a, b) => b.sum - a.sum);
   const quick = ["groceries", "eatout", "fun", "sport", "car", "home", "health", "shopping", "people", "other"];
   if (!ms.length) return `<div class="card empty" style="margin-top:12px">✅ Wszystko ma kategorię.<br><span class="note">Nowe, nieznane sklepy pojawią się tutaj po kolejnym imporcie.</span></div>`;
-  return `<p class="note" style="margin:4px 4px 10px">Tych sklepów nie rozpoznałem. Wybierz kategorię raz, a każda kolejna płatność w tym miejscu przypisze się sama.</p>
+  return `<p class="note" style="margin:4px 4px 10px">Tych sklepów nie rozpoznałem. Stuknij nazwę, żeby zobaczyć konkretną transakcję, albo od razu wybierz kategorię: każda kolejna płatność w tym miejscu przypisze się sama.</p>
   <div class="card">${ms.map(m => `
     <div class="ibx">
-      <div class="ibx-head"><span class="ibx-name">${esc(m.name)}</span><span class="num" style="font-weight:600">${money(m.sum, true)}</span></div>
-      <div class="ibx-meta">${m.n}× · ostatnio ${m.ex.date.slice(8,10)}.${m.ex.date.slice(5,7)} · ${esc(m.ex.title.replace(/Nr karty \S+/, "").slice(0, 60))}</div>
+      <button class="ibx-tap" data-ibx="${esc(m.key)}" aria-expanded="${ui.ibxOpen === m.key}">
+        <div class="ibx-head"><span class="ibx-name">${esc(m.name)}</span><span class="num" style="font-weight:600">${money(m.sum, true)}</span></div>
+        <div class="ibx-meta">${m.n}× · ostatnio ${m.ex.date.slice(8,10)}.${m.ex.date.slice(5,7)} · ${m.n === 1 ? "stuknij, żeby otworzyć transakcję" : (ui.ibxOpen === m.key ? "stuknij, żeby zwinąć" : "stuknij, żeby zobaczyć transakcje")}</div>
+      </button>
+      ${ui.ibxOpen === m.key ? `<div class="ibx-list">${txList(unknown.filter(t => t.mkey === m.key))}</div>` : ""}
       <div class="choices">${quick.map(c => `<button class="choice" data-assign="${esc(m.key)}" data-c="${c}">${CATS[c].icon} ${CATS[c].name}</button>`).join("")}
         <button class="choice" data-tx="${m.ex.id}">Inna…</button></div>
     </div>`).join("")}</div>`;
@@ -864,12 +879,91 @@ function installCard() {
   </div>`;
 }
 
+/* ============================================================
+   Bank: automatyczne pobieranie przez serwer (Enable Banking)
+   ============================================================ */
+function expiringConsent() {
+  const c = (S.bank.status?.connections || []).map(c => Date.parse(c.validUntil)).filter(Boolean).sort()[0];
+  if (!c || c - Date.now() > 14 * 864e5) return "";
+  return c < Date.now() ? "— już wygasła" : new Date(c).toLocaleDateString("pl-PL");
+}
+function accNumber(name) {
+  for (const [n, a] of Object.entries(S.accounts)) if (n === name || name.startsWith(n) || n.startsWith(name)) return a.number || "";
+  return "";
+}
+// Ta sama transakcja z CSV i z banku: zostawiamy CSV (pełniejszy opis)
+function dedupeBank() {
+  const pool = {};
+  for (const t of Object.values(S.txns)) if (t.src !== "bank") (pool[accNumber(t.account) + "|" + t.amount.toFixed(2)] ||= []).push(t.date);
+  for (const [id, t] of Object.entries(S.txns)) {
+    if (t.src !== "bank") continue;
+    const list = pool[accNumber(t.account) + "|" + t.amount.toFixed(2)];
+    const i = list ? list.findIndex(d => Math.abs(Date.parse(d) - Date.parse(t.date)) <= 3 * 864e5) : -1;
+    if (i >= 0) { list.splice(i, 1); delete S.txns[id]; }
+  }
+}
+function importBank(data) {
+  for (const [id, t] of Object.entries(S.txns)) if (t.src === "bank") delete S.txns[id];
+  const byNum = {};
+  for (const [name, a] of Object.entries(S.accounts)) if (a.number) byNum[a.number] = name;
+  for (const b of data.transactions || []) {
+    const num = String(b.accountIban || "").slice(-26);
+    let name = byNum[num];
+    if (!name) { name = b.accountName || "Konto ING"; S.accounts[name] ||= { number: num, type: b.accountType || "personal" }; byNum[num] = name; }
+    S.txns[b.id] = { id: b.id, src: "bank", date: b.date, bookDate: b.bookDate, contractor: b.contractor || "", rawContractor: b.contractor || "", title: b.title || "", cpAccount: b.cpAccount || "", details: b.details || "", txnNo: b.txnNo || "", amount: +b.amount, currency: b.currency || "PLN", account: name, balance: b.balance || "", pending: !!b.pending };
+  }
+  dedupeBank();
+  S.bank.lastPull = Date.now();
+  S.bank.status = { lastSync: data.lastSync, connections: data.connections, configured: data.configured, lastError: data.lastError };
+  save();
+}
+async function bankApi(path, opts = {}) {
+  if (!S.bank.token) throw new Error("Wpisz hasło synchronizacji w zakładce Dane");
+  const res = await fetch(S.bank.url.replace(/\/$/, "") + path, { ...opts, headers: { Authorization: "Bearer " + S.bank.token, "Content-Type": "application/json" } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Błąd serwera " + res.status);
+  return data;
+}
+async function bankPull(force) {
+  if (!S.bank.token) return;
+  try {
+    const before = Object.keys(S.txns).length;
+    const data = force ? await bankApi("/api/sync", { method: "POST" }) : await bankApi("/api/transactions");
+    importBank(data);
+    render();
+    const n = Object.keys(S.txns).length - before;
+    if (force || n > 0) toast(data.note || (n > 0 ? `Z banku: ${n} ${plural(n, "nowa transakcja", "nowe transakcje", "nowych transakcji")}` : "Z banku: wszystko aktualne"));
+  } catch (err) { if (force) toast(err.message); }
+}
+async function bankConnect(type) {
+  try { const r = await bankApi("/api/connect", { method: "POST", body: JSON.stringify({ type }) }); location.href = r.url; }
+  catch (err) { toast(err.message); }
+}
+function bankCard() {
+  const st = S.bank.status;
+  const conns = st?.connections || [];
+  const fmtD = iso => iso ? new Date(iso).toLocaleString("pl-PL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+  const conn = type => conns.find(c => c.type === type);
+  const row = (type, label) => { const c = conn(type); return `<div class="field"><span>${label}<br><span class="mini-sub">${c ? `połączone, zgoda do ${new Date(c.validUntil).toLocaleDateString("pl-PL")}` : "niepołączone"}</span></span>
+      <button class="choice" data-bank="${type}">${c ? "Odnów" : "Połącz"}</button></div>`; };
+  return `<div class="card">
+    <h2>🏦 Automatycznie z banku</h2>
+    <div class="field"><span>Hasło synchronizacji</span><input type="password" id="bankToken" autocomplete="off" value="${esc(S.bank.token)}" placeholder="wpisz" style="width:150px;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text)"></div>
+    ${S.bank.token ? `${st && !st.configured ? '<p class="note">Serwer czeka jeszcze na klucz Enable Banking.</p>' : ""}
+    ${row("personal", "ING osobiste")}
+    ${row("business", "ING firmowe")}
+    <p class="note" style="margin:8px 0">Serwer pobiera transakcje 3 razy dziennie, a aplikacja zaciąga je przy każdym otwarciu. Ostatnio z banku: ${fmtD(st?.lastSync)}.${st?.lastError ? " Ostatni błąd: " + esc(st.lastError) : ""}</p>
+    <button class="btn" data-act="bankSync">Pobierz z banku teraz</button>` : '<p class="note" style="margin:6px 0 0">Wpisz hasło, które ustawiłeś na serwerze.</p>'}
+  </div>`;
+}
+
 function settingsView() {
   const accs = Object.entries(S.accounts);
   const n = Object.keys(S.txns).length;
   const ld = Object.values(S.txns).reduce((m, t) => t.date > m ? t.date : m, "");
   return `<div style="height:16px"></div>
   ${installCard()}
+  ${bankCard()}
   <div class="card">
     <h2>Import z ING</h2>
     <p class="note" style="margin:0 0 12px">${n ? `W telefonie: <b>${n}</b> transakcji, najnowsza z ${ld}.` : "Brak danych."} Kolejne pliki możesz wczytywać spokojnie: duplikaty są pomijane, a transakcje „oczekujące” zastępowane zaksięgowanymi.</p>
@@ -902,9 +996,7 @@ function openTx(id) {
   if (!t) return;
   const cats = Object.keys(CATS);
   const same = ENRICHED.filter(x => x.mkey === t.mkey).length;
-  $("#sheet").innerHTML = `<div class="grab"></div>
-    <h3>${esc(t.merchant)}</h3>
-    <div class="sub"><span class="num" style="font-weight:600;color:var(--text)">${t.amount > 0 ? "+" : "−"}${money(Math.abs(t.amount), true).replace("-", "")}</span> · ${dayLabel(t.date)}</div>
+  openSheet(esc(t.merchant), `<span class="num" style="font-weight:600;color:var(--text)">${t.amount > 0 ? "+" : "−"}${money(Math.abs(t.amount), true).replace("-", "")}</span> · ${dayLabel(t.date)}`, `
     <textarea id="noteText" data-id="${t.id}" rows="2" placeholder="${t.cat === "cash" ? "Na co poszła ta gotówka? np. fryzjer 60, targ 140" : "Notatka (opcjonalnie)"}" style="width:100%;font:inherit;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);margin-bottom:10px">${esc(t.note)}</textarea>
     <label class="check"><input type="checkbox" id="applyAll" ${same > 1 && !t.person ? "checked" : ""}> Zastosuj do wszystkich z „${esc(t.merchant)}” (${same})</label>
     <div class="catgrid">${cats.map(c => `<button class="catbtn" data-setcat="${c}" data-id="${t.id}" aria-pressed="${t.cat === c}"><span>${CATS[c].icon}</span><span>${CATS[c].name}</span></button>`).join("")}</div>
@@ -913,10 +1005,41 @@ function openTx(id) {
       <span>Tytuł</span><b>${esc(t.title)}</b>
       ${t.cat === "tennis" && t.amount < 0 ? `<span>Tenis</span><b>${tennisLabel(-t.amount, t.date)} (cennik ${money(tennisRate(t.date))}/h)</b>` : ""}
       <span>Konto</span><b>${esc(t.account)}${t.pending ? " · oczekuje na zaksięgowanie" : ""}</b>
-    </div>`;
-  $("#sheet").classList.add("open"); $("#scrim").classList.add("open");
+    </div>
+    <div style="height:14px"></div>
+    <button class="btn ghost" data-act="close">Gotowe</button>`);
 }
-function closeSheet() { $("#sheet").classList.remove("open"); $("#scrim").classList.remove("open"); if (render._dirty) { render._dirty = false; render(); } }
+function openSheet(title, sub, body) {
+  $("#sheet").innerHTML = `<div class="grab"></div>
+    <div class="sheet-head"><div><h3>${title}</h3>${sub ? `<div class="sub" style="margin:0">${sub}</div>` : ""}</div>
+    <button class="xbtn" data-act="close" aria-label="Zamknij">×</button></div>
+    <div style="height:8px"></div>${body}`;
+  const wasOpen = $("#sheet").classList.contains("open");
+  $("#sheet").classList.add("open"); $("#scrim").classList.add("open");
+  $("#sheet").scrollTop = 0;
+  if (!wasOpen) pushLayer("sheet");
+}
+function closeSheetNow() { $("#sheet").classList.remove("open"); $("#scrim").classList.remove("open"); if (render._dirty) { render._dirty = false; render(); } }
+function closeSheet() { if ($("#sheet").classList.contains("open")) popLayer(); }
+
+/* Nawigacja warstwami: przycisk „wstecz” w Androidzie zamyka okienko,
+   potem wraca z kategorii do przeglądu, potem z innej zakładki do przeglądu */
+function pushLayer(kind) { history.pushState({ layer: kind }, ""); }
+function popLayer() { if (history.state && history.state.layer) history.back(); else applyBack(); }
+function applyBack() {
+  if ($("#sheet").classList.contains("open")) closeSheetNow();
+  else if (ui.catDetail) { ui.catDetail = null; render(); }
+  else if (ui.view !== "overview") { ui.view = "overview"; render(); scrollTo(0, 0); }
+}
+addEventListener("popstate", applyBack);
+addEventListener("keydown", e => { if (e.key === "Escape") popLayer(); });
+function goView(v) {
+  if (v === ui.view && !ui.catDetail) return;
+  if (v === "overview") { popLayer(); return; }
+  if (ui.view === "overview" && !ui.catDetail) pushLayer("tab");
+  else if (history.state && history.state.layer) history.replaceState({ layer: "tab" }, "");
+  ui.view = v; ui.catDetail = null; ui.ibxOpen = null; render(); scrollTo(0, 0);
+}
 
 /* ============================================================
    Zdarzenia
@@ -927,9 +1050,18 @@ document.addEventListener("click", e => {
   const d = el.dataset;
   if (d.acc) { ui.acc = d.acc; ui.catDetail = null; render(); }
   else if (d.month !== undefined) { ui.month = d.month || null; render(); }
-  else if (d.view) { ui.view = d.view; ui.catDetail = null; render(); scrollTo(0, 0); }
-  else if (d.go) { ui.view = d.go; render(); scrollTo(0, 0); }
-  else if (d.cat) { ui.catDetail = d.cat; render(); scrollTo(0, 0); }
+  else if (d.act === "close") closeSheet();
+  else if (d.bank) bankConnect(d.bank);
+  else if (d.act === "bankSync") { el.textContent = "Pobieram…"; bankPull(true); }
+  else if (d.view) goView(d.view);
+  else if (d.go) goView(d.go);
+  else if (d.cat) { if (!ui.catDetail) pushLayer("detail"); ui.catDetail = d.cat; render(); scrollTo(0, 0); }
+  else if (d.merchant) { ui.q = d.merchant; goView("list"); }
+  else if (d.ibx) {
+    const items = ENRICHED.filter(t => t.cat === "unknown" && t.mkey === d.ibx);
+    if (items.length === 1) openTx(items[0].id);
+    else { ui.ibxOpen = ui.ibxOpen === d.ibx ? null : d.ibx; render(); }
+  }
   else if (d.tx) openTx(d.tx);
   else if (d.assign) {
     S.merchantCat[d.assign] = d.c; save();
@@ -946,7 +1078,7 @@ document.addEventListener("click", e => {
   }
   else if (d.acctype) { S.accounts[d.acctype].type = d.t; save(); render(); }
   else if (d.act === "import") $("#file").click();
-  else if (d.act === "back") { ui.catDetail = null; render(); }
+  else if (d.act === "back") popLayer();
   else if (d.act === "export") {
     // W ramce Claude pobieranie plików jest zablokowane, więc kopiujemy do schowka
     navigator.clipboard.writeText(JSON.stringify(S)).then(() => toast("Kopia skopiowana do schowka. Wklej ją np. do notatki."), () => {
@@ -955,13 +1087,11 @@ document.addEventListener("click", e => {
     });
   }
   else if (d.act === "restore") {
-    $("#sheet").innerHTML = `<div class="grab"></div><h3>Przywróć z kopii</h3>
-      <div class="sub">Wklej skopiowaną wcześniej kopię zapasową albo wybierz plik .json.</div>
+    openSheet("Przywróć z kopii", "Wklej skopiowaną wcześniej kopię zapasową albo wybierz plik .json.", `
       <textarea id="restoreText" rows="6" style="width:100%;font:13px monospace;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);color:var(--text)"></textarea>
       <div style="height:10px"></div>
       <button class="btn" data-act="restoreGo">Przywróć</button>
-      <button class="btn ghost" data-act="restoreFile">Wybierz plik</button>`;
-    $("#sheet").classList.add("open"); $("#scrim").classList.add("open");
+      <button class="btn ghost" data-act="restoreFile">Wybierz plik</button>`);
   }
   else if (d.act === "restoreFile") $("#backupFile").click();
   else if (d.act === "restoreGo") {
@@ -973,15 +1103,21 @@ document.addEventListener("click", e => {
   }
 });
 $("#scrim").addEventListener("click", closeSheet);
+// przeciągnięcie okienka w dół też je zamyka
+{ let y0 = null; const sh = $("#sheet");
+  sh.addEventListener("touchstart", e => { y0 = sh.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+  sh.addEventListener("touchend", e => { if (y0 !== null && e.changedTouches[0].clientY - y0 > 90) closeSheet(); y0 = null; }); }
 document.addEventListener("input", e => {
   if (e.target.id === "noteText") {
     const v = e.target.value.trim(); S.notes ||= {};
+S.bank = Object.assign({ url: "https://finanse-bank.wardasiu.workers.dev", token: "", lastPull: 0, status: null }, S.bank);
     if (v) S.notes[e.target.dataset.id] = v; else delete S.notes[e.target.dataset.id];
     save(); render._dirty = true; return;
   }
   if (e.target.id === "q") { ui.q = e.target.value; const pos = e.target.selectionStart; render(); const q = $("#q"); q.focus(); q.setSelectionRange(pos, pos); }
 });
 document.addEventListener("change", e => {
+  if (e.target.id === "bankToken") { S.bank.token = e.target.value.trim(); save(); render(); bankPull(false); return; }
   const tk = { tRate: "rate", tSummer: "summer", tMs: "ms" }[e.target.id];
   if (tk && e.target.value !== "" && +e.target.value >= 0) { S.tennis[tk] = +e.target.value; save(); toast("Zapisane"); }
   if (e.target.id === "startDate" && e.target.value) { S.startDate = e.target.value; save(); render(); toast("Zakres zmieniony"); }
@@ -1042,6 +1178,9 @@ if ("serviceWorker" in navigator && location.protocol === "https:" || location.h
 
 render();
 importShared();
+// przy otwarciu i po powrocie do aplikacji: zaciągnij nowe transakcje z serwera
+bankPull(false);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - S.bank.lastPull > 15 * 60e3) bankPull(false); });
 </script>
 </body>
 </html>
