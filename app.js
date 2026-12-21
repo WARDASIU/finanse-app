@@ -699,24 +699,40 @@ function accNumber(name) {
 // Ta sama transakcja z CSV i z banku: zostawiamy CSV (pełniejszy opis)
 function dedupeBank() {
   const pool = {};
-  for (const t of Object.values(S.txns)) if (t.src !== "bank") (pool[accNumber(t.account) + "|" + t.amount.toFixed(2)] ||= []).push(t.date);
+  for (const t of Object.values(S.txns)) if (t.src !== "bank") (pool[t.amount.toFixed(2)] ||= []).push({ date: t.date, acc: accNumber(t.account) });
+  const near = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= 3 * 864e5;
   for (const [id, t] of Object.entries(S.txns)) {
     if (t.src !== "bank") continue;
-    const list = pool[accNumber(t.account) + "|" + t.amount.toFixed(2)];
-    const i = list ? list.findIndex(d => Math.abs(Date.parse(d) - Date.parse(t.date)) <= 3 * 864e5) : -1;
+    const list = pool[t.amount.toFixed(2)]; if (!list) continue;
+    const acc = accNumber(t.account);
+    let i = list.findIndex(x => near(x.date, t.date) && acc && x.acc === acc);
+    if (i < 0 && !acc) i = list.findIndex(x => near(x.date, t.date));
     if (i >= 0) { list.splice(i, 1); delete S.txns[id]; }
   }
 }
 function importBank(data) {
   // serwer trzyma tylko ostatnie ~90 dni: podmieniamy transakcje z banku tylko od najstarszej przysłanej daty
   const from = (data.transactions || []).reduce((m, b) => (!m || b.date < m ? b.date : m), "");
+  // konta założone wyłącznie przez bank (bez transakcji z CSV) budujemy od nowa z nazw, które przysłał serwer;
+  // naprawia to też stare wpisy nazwane imieniem właściciela z pierwszej wersji
+  const csvAcc = new Set(Object.values(S.txns).filter(t => t.src !== "bank").map(t => t.account));
+  const bankAcc = new Set(Object.values(S.txns).filter(t => t.src === "bank").map(t => t.account));
+  const prevType = {};
+  if (from) { // tylko gdy serwer coś przysłał, inaczej nic nie ruszamy
+    for (const [name, a] of Object.entries(S.accounts)) if (bankAcc.has(name) && !csvAcc.has(name)) { prevType[name] = a.type; delete S.accounts[name]; }
+    for (const [id, t] of Object.entries(S.txns)) if (t.src === "bank" && !S.accounts[t.account]) delete S.txns[id];
+  }
   if (from) for (const [id, t] of Object.entries(S.txns)) if (t.src === "bank" && t.date >= from) delete S.txns[id];
-  const byNum = {};
-  for (const [name, a] of Object.entries(S.accounts)) if (a.number) byNum[a.number] = name;
+  const byNum = {}, byName = {};
+  for (const [name, a] of Object.entries(S.accounts)) { if (a.number) byNum[a.number] = name; byName[norm(name)] = name; }
   for (const b of data.transactions || []) {
     const num = String(b.accountIban || "").slice(-26);
-    let name = byNum[num];
-    if (!name) { name = b.accountName || "Konto ING"; S.accounts[name] ||= { number: num, type: b.accountType || "personal" }; byNum[num] = name; }
+    let name = byNum[num] || byName[norm(b.accountName || "")];
+    if (!name) {
+      name = b.accountName || "Konto ING";
+      S.accounts[name] ||= { number: num, type: prevType[name] || b.accountType || (/FIRM|VAT|BIZNES/i.test(name) ? "business" : "personal") };
+      byNum[num] = name; byName[norm(name)] = name;
+    }
     S.txns[b.id] = { id: b.id, src: "bank", date: b.date, bookDate: b.bookDate, contractor: b.contractor || "", rawContractor: b.contractor || "", title: b.title || "", cpAccount: b.cpAccount || "", details: b.details || "", txnNo: b.txnNo || "", amount: +b.amount, currency: b.currency || "PLN", account: name, balance: b.balance || "", pending: !!b.pending };
   }
   dedupeBank();
@@ -750,9 +766,11 @@ function bankCard() {
   const st = S.bank.status;
   const conns = st?.connections || [];
   const fmtD = iso => iso ? new Date(iso).toLocaleString("pl-PL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
-  const conn = type => conns.find(c => c.type === type);
-  const row = (type, label) => { const c = conn(type); return `<div class="field"><span>${label}<br><span class="mini-sub">${c ? `połączone, zgoda do ${new Date(c.validUntil).toLocaleDateString("pl-PL")}` : "niepołączone"}</span></span>
-      <button class="choice" data-bank="${type}">${c ? "Odnów" : "Połącz"}</button></div>`; };
+  // jedno logowanie w Moje ING daje i konta osobiste, i firmowe, więc jest jeden przycisk
+  const c = conns.slice().sort((a, b) => Date.parse(b.validUntil) - Date.parse(a.validUntil))[0];
+  const nAcc = conns.reduce((n, x) => n + (x.accounts || []).length, 0);
+  const row = () => `<div class="field"><span>ING (osobiste i firmowe)<br><span class="mini-sub">${c ? `połączone · ${nAcc} ${plural(nAcc, "konto", "konta", "kont")} · zgoda do ${new Date(c.validUntil).toLocaleDateString("pl-PL")}` : "niepołączone"}</span></span>
+      <button class="choice" data-bank="${c ? c.type : "personal"}">${c ? "Odnów" : "Połącz"}</button></div>`;
   const on = !!S.bank.token;
   return `<details class="card" ${on ? "open" : ""}>
     <summary style="cursor:pointer;list-style:none"><h2 style="display:inline">🏦 Automatycznie z banku</h2> <span class="tag">${on ? (conns.length ? "włączone" : "w konfiguracji") : "opcjonalne"}</span>
@@ -760,8 +778,7 @@ function bankCard() {
     <div style="height:8px"></div>
     <div class="field"><span>Hasło synchronizacji</span><input type="password" id="bankToken" autocomplete="off" value="${esc(S.bank.token)}" placeholder="wpisz" style="width:150px;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text)"></div>
     ${S.bank.token ? `${st && !st.configured ? '<p class="note">Serwer czeka jeszcze na klucz Enable Banking.</p>' : ""}
-    ${row("personal", "ING osobiste")}
-    ${row("business", "ING firmowe")}
+    ${row()}
     <p class="note" style="margin:8px 0">Serwer pobiera transakcje 3 razy dziennie, a aplikacja zaciąga je przy każdym otwarciu. Ostatnio z banku: ${fmtD(st?.lastSync)}.${st?.lastError ? " Ostatni błąd: " + esc(st.lastError) : ""}</p>
     <button class="btn" data-act="bankSync">Pobierz z banku teraz</button>` : '<p class="note" style="margin:6px 0 0">Wpisz hasło, które ustawiłeś na serwerze. Żeby wyłączyć, wyczyść to pole.</p>'}
   </details>`;
