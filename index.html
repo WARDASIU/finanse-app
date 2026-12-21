@@ -185,6 +185,27 @@ nav.tabs button[aria-current="page"] .i { filter: none; opacity: 1; }
 .field input[type=date] { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
 .back { border: 0; background: none; color: var(--accent); padding: 4px 0 10px; cursor: pointer; font-weight: 600; }
 .hidden { display: none !important; }
+
+/* szybkie dodawanie */
+.fab { position: fixed; right: max(16px, calc(50% - 244px)); bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 11; width: 56px; height: 56px; border-radius: 18px; border: 0; background: var(--accent); color: #fff; font-size: 30px; line-height: 1; box-shadow: 0 6px 18px rgba(0,0,0,.28); cursor: pointer; display: grid; place-items: center; }
+.fab:active { transform: scale(.94); }
+main.wrap { padding-bottom: 150px; }
+.qa-input { font-size: 18px; margin: 0; }
+.qa-amt { font-size: 34px; font-weight: 700; letter-spacing: -.02em; margin: 14px 0 2px; }
+.qa-amt.plus { color: var(--good); }
+.qa-desc { color: var(--text-2); font-size: 14px; min-height: 20px; }
+.chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.chips-wrap .choice[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.qa-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.qa-row > * { flex: 1; }
+.inp { font: inherit; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); min-width: 0; }
+.qa-hint { font-size: 12.5px; color: var(--text-3); margin-top: 8px; }
+.toast.undo { pointer-events: auto; display: flex; gap: 14px; align-items: center; }
+.toast button { border: 0; background: none; color: var(--accent-soft); font-weight: 700; padding: 4px 2px; cursor: pointer; font-size: 14px; }
+.split { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; }
+.split summary { cursor: pointer; padding: 8px 0; font-weight: 600; font-size: 14px; }
+.xs { border: 0; background: var(--surface-2); color: var(--text); border-radius: 8px; width: 28px; height: 28px; margin-left: 6px; cursor: pointer; }
+.lf { display: flex; gap: 6px; margin: 0 0 10px; overflow-x: auto; }
 </style>
 </head>
 <body>
@@ -214,6 +235,7 @@ nav.tabs button[aria-current="page"] .i { filter: none; opacity: 1; }
   </div>
 </nav>
 
+<button class="fab" data-act="add" aria-label="Dodaj wydatek ręcznie">+</button>
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
 <div class="toast" id="toast" role="status"></div>
@@ -356,12 +378,12 @@ const GATEWAY = /PAYPRO|PAYU|AUTOPAY|PAYNOW|NUVEI|PRZELEWY24|DOTPAY|TPAY|BLUE ME
    Stan + zapis w telefonie
    ============================================================ */
 const KEY = "fh.v1";
-const DEFAULT_STATE = { txns: {}, accounts: {}, owner: "", merchantCat: {}, txCat: {}, notes: {}, tennis: { rate: 100, summer: 80, ms: 15 }, bank: { url: "https://finanse-bank.wardasiu.workers.dev", token: "", lastPull: 0, status: null }, startDate: "2026-09-01" };
+const DEFAULT_STATE = { txns: {}, accounts: {}, owner: "", merchantCat: {}, txCat: {}, notes: {}, splits: {}, merchantName: {}, tennis: { rate: 100, summer: 80, ms: 15 }, bank: { url: "https://finanse-bank.wardasiu.workers.dev", token: "", lastPull: 0, status: null }, startDate: "2026-09-01" };
 let S = load();
 S.tennis = Object.assign({ rate: 100, summer: 80, ms: 15 }, S.tennis);
-S.notes ||= {};
+S.notes ||= {}; S.splits ||= {}; S.merchantName ||= {};
 S.bank = Object.assign({ url: "https://finanse-bank.wardasiu.workers.dev", token: "", lastPull: 0, status: null }, S.bank);
-const ui = { view: "overview", month: null, acc: "all", catDetail: null, q: "" };
+const ui = { view: "overview", month: null, acc: "all", catDetail: null, q: "", lf: "all" };
 
 function load() {
   try { return Object.assign(structuredClone(DEFAULT_STATE), JSON.parse(localStorage.getItem(KEY) || "{}")); }
@@ -392,7 +414,14 @@ function titleCase(s) {
   return s.toLowerCase().replace(/(^|[\s\-("])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 }
 function plural(n, one, few, many) { const d = n % 10, h = n % 100; return n === 1 ? one : (d >= 2 && d <= 4 && (h < 10 || h >= 20)) ? few : many; }
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2600); }
+function toast(msg, undo) {
+  const t = $("#toast");
+  toast._undo = undo || null;
+  t.innerHTML = esc(msg) + (undo ? ' <button data-act="undo">Cofnij</button>' : "");
+  t.classList.toggle("undo", !!undo); t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => { t.classList.remove("show", "undo"); toast._undo = null; }, undo ? 5000 : 2600);
+}
+const buzz = () => { try { navigator.vibrate && navigator.vibrate(12); } catch {} };
 
 /* ============================================================
    Parser CSV z ING
@@ -501,6 +530,10 @@ function domainFrom(title) {
 }
 
 function classify(t) {
+  if (t.src === "manual") {
+    const merchant = t.contractor || "Wydatek";
+    return { merchant, mkey: "RECZNIE " + norm(merchant), cat: S.txCat[t.id] || (t.amount > 0 ? "inc_other" : "other"), ruleCat: "other", purpose: "", person: false, note: (S.notes || {})[t.id] || "" };
+  }
   const own = classify._own || (classify._own = ownNumbers());
   const owner = norm(S.owner);
   const nc = norm(t.contractor), nt = norm(t.title);
@@ -541,6 +574,7 @@ function classify(t) {
   if (!cat) cat = "unknown";
 
   const mkey = norm(merchant);
+  if (S.merchantName[mkey]) merchant = S.merchantName[mkey];
   const ruleCat = cat;
   // Dla przelewów do osób zapamiętana kategoria osoby działa tylko, gdy tytuł nic nie mówi
   if (S.merchantCat[mkey] && !(person && purposeCat())) cat = S.merchantCat[mkey];
@@ -551,10 +585,22 @@ function classify(t) {
 let ENRICHED = [];
 function enrich() {
   classify._own = null;
-  ENRICHED = Object.values(S.txns)
+  const base = Object.values(S.txns)
     .filter(t => t.date >= S.startDate)
-    .map(t => Object.assign({}, t, classify(t), { accType: accType(t.account) }))
-    .sort((a, b) => b.date.localeCompare(a.date) || a.amount - b.amount);
+    .map(t => Object.assign({}, t, classify(t), { accType: accType(t.account) }));
+  const out = [];
+  for (const t of base) {
+    const parts = S.splits[t.id];
+    if (parts && parts.length && t.amount < 0) {
+      const used = parts.reduce((s, p) => s + p.amt, 0);
+      out.push(Object.assign({}, t, { amount: +(t.amount + used).toFixed(2), splitParent: true }));
+      parts.forEach((p, i) => out.push(Object.assign({}, t, { id: t.id + "#" + i, parentId: t.id, amount: -p.amt, cat: p.cat, part: true })));
+    } else out.push(t);
+    // wydatek z gotówki: pieniądze zostały już policzone przy wypłacie z bankomatu, więc przesuwamy je z „Gotówki” do właściwej kategorii
+    if (t.src === "manual" && t.cash && t.amount < 0)
+      out.push(Object.assign({}, t, { id: t.id + "~", parentId: t.id, amount: -t.amount, cat: "cash", merchant: "Rozliczona gotówka", mkey: "ROZLICZONA GOTOWKA", virtual: true, note: "→ " + t.merchant }));
+  }
+  ENRICHED = out.sort((a, b) => b.date.localeCompare(a.date) || a.amount - b.amount);
 }
 function accType(name) {
   for (const [n, a] of Object.entries(S.accounts)) if (n === name || name.startsWith(n) || n.startsWith(name)) return a.type;
@@ -830,9 +876,9 @@ function txList(list) {
   return Object.entries(groups).map(([d, ts]) => `
     <div class="day">${dayLabel(d)}</div>
     <div class="txgroup">${ts.map(t => `
-      <button class="tx" data-tx="${t.id}">
+      <button class="tx" data-tx="${t.parentId || t.id}">
         <span class="ico">${CATS[t.cat].icon}</span>
-        <span class="tx-name">${esc(t.merchant)}${t.pending ? `<span class="tag">oczekuje</span>` : ""}${t.accType === "business" ? `<span class="tag">firma</span>` : ""}</span>
+        <span class="tx-name">${esc(t.merchant)}${t.pending ? `<span class="tag">oczekuje</span>` : ""}${t.accType === "business" ? `<span class="tag">firma</span>` : ""}${t.src === "manual" ? `<span class="tag">${t.cash ? "gotówka" : "ręcznie"}</span>` : ""}${t.part ? `<span class="tag">część</span>` : ""}${t.splitParent ? `<span class="tag">podzielona</span>` : ""}</span>
         <span class="tx-amt num ${t.amount > 0 ? "plus" : ""}">${t.amount > 0 ? "+" : "−"}${money(Math.abs(t.amount), true).replace("-", "")}</span>
         <span class="tx-meta">${t.note ? `✏️ ${esc(t.note)} · ` : ""}${esc(CATS[t.cat].name)}${t.cat === "tennis" && t.amount < 0 ? ` · ${tennisLabel(-t.amount, t.date)}` : ""} · ${t.person ? (t.purpose ? `„${esc(t.purpose)}”` : "bez tytułu") : esc(t.title.replace(/Nr karty \S+/, "").replace(/Płatność kartą \d{2}\.\d{2}\.\d{4}/, "Karta").replace(/Nr transakcji \d+/, "").replace(/Płatność BLIK \d{2}\.\d{2}\.\d{4}/, "BLIK").replace(/(https?:\/\/)?(www\.)?[a-z0-9.-]+\.(pl|com|net|eu)\S*/i, "").trim().slice(0, 70))}</span>
       </button>`).join("")}</div>`).join("");
@@ -840,11 +886,14 @@ function txList(list) {
 
 function listView() {
   const q = norm(ui.q);
-  let list = filtered();
+  let list = filtered().filter(t => !t.virtual);
+  const LF = { all: ["Wszystko", () => true], spend: ["Wydatki", t => isSpend(t) && t.amount < 0], income: ["Wpływy", t => t.amount > 0 && !CATS[t.cat].excluded], manual: ["Dodane ręcznie", t => t.src === "manual"], unknown: ["❓ Bez kategorii", t => t.cat === "unknown"] };
+  list = list.filter(LF[ui.lf]?.[1] || LF.all[1]);
   if (q) list = list.filter(t => norm(t.merchant + " " + t.contractor + " " + t.title + " " + CATS[t.cat].name + " " + t.note).includes(q));
   const spend = spendOf(list);
   return `<input class="search" type="search" placeholder="Szukaj: sklep, tytuł, kategoria, notatka…" value="${esc(ui.q)}" id="q">
-  <div class="note" style="margin:0 4px">${list.length} transakcji · wydatki ${money(spend, true)}</div>
+  <div class="lf">${Object.entries(LF).map(([k, [n]]) => `<button class="chip" data-lf="${k}" aria-pressed="${ui.lf === k}">${n}</button>`).join("")}</div>
+  <div class="note" style="margin:0 4px">${list.length} ${plural(list.length, "transakcja", "transakcje", "transakcji")} · wydatki ${money(spend, true)}</div>
   ${txList(list)}<div style="height:12px"></div>`;
 }
 
@@ -992,23 +1041,158 @@ function settingsView() {
    Arkusz: zmiana kategorii transakcji
    ============================================================ */
 function openTx(id) {
-  const t = ENRICHED.find(x => x.id === id) || (() => { const raw = S.txns[id]; return raw && Object.assign({}, raw, classify(raw)); })();
-  if (!t) return;
+  const raw = S.txns[id];
+  if (!raw) return;
+  const t = ENRICHED.find(x => x.id === id) || Object.assign({}, raw, classify(raw));
+  const manual = raw.src === "manual";
   const cats = Object.keys(CATS);
-  const same = ENRICHED.filter(x => x.mkey === t.mkey).length;
-  openSheet(esc(t.merchant), `<span class="num" style="font-weight:600;color:var(--text)">${t.amount > 0 ? "+" : "−"}${money(Math.abs(t.amount), true).replace("-", "")}</span> · ${dayLabel(t.date)}`, `
-    <textarea id="noteText" data-id="${t.id}" rows="2" placeholder="${t.cat === "cash" ? "Na co poszła ta gotówka? np. fryzjer 60, targ 140" : "Notatka (opcjonalnie)"}" style="width:100%;font:inherit;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);margin-bottom:10px">${esc(t.note)}</textarea>
-    <label class="check"><input type="checkbox" id="applyAll" ${same > 1 && !t.person ? "checked" : ""}> Zastosuj do wszystkich z „${esc(t.merchant)}” (${same})</label>
-    <div class="catgrid">${cats.map(c => `<button class="catbtn" data-setcat="${c}" data-id="${t.id}" aria-pressed="${t.cat === c}"><span>${CATS[c].icon}</span><span>${CATS[c].name}</span></button>`).join("")}</div>
+  const same = manual ? 1 : ENRICHED.filter(x => x.mkey === t.mkey && !x.part && !x.virtual).length;
+  const parts = S.splits[id] || [];
+  const rest = raw.amount + parts.reduce((s, p) => s + p.amt, 0);
+  const amtTxt = `<span class="num" style="font-weight:600;color:var(--text)">${raw.amount > 0 ? "+" : "−"}${money(Math.abs(raw.amount), true).replace("-", "")}</span> · ${dayLabel(raw.date)}`;
+  openSheet(esc(t.merchant), amtTxt, `
+    <div class="field" style="padding-top:0"><span>Nazwa</span><input class="inp" id="mName" data-id="${id}" value="${esc(t.merchant)}" style="width:60%"></div>
+    ${manual ? `
+    <div class="field"><span>Kwota (zł)</span><input class="inp" id="mAmt" data-id="${id}" type="number" inputmode="decimal" step="0.01" value="${Math.abs(raw.amount)}" style="width:120px"></div>
+    <div class="field"><span>Data</span><input class="inp" id="mDate" data-id="${id}" type="date" value="${raw.date}"></div>
+    ${raw.amount < 0 ? `<label class="check" style="margin:6px 0 10px"><input type="checkbox" id="mCash" data-id="${id}" ${raw.cash ? "checked" : ""}> Zapłacone gotówką z bankomatu (nie liczę drugi raz)</label>` : ""}` : ""}
+    <textarea id="noteText" data-id="${id}" rows="2" placeholder="${t.cat === "cash" ? "Na co poszła ta gotówka? Albo dodaj wydatek przyciskiem +" : "Notatka (opcjonalnie)"}" style="width:100%;font:inherit;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);margin:6px 0 10px">${esc(t.note)}</textarea>
+    ${same > 1 ? `<label class="check"><input type="checkbox" id="applyAll" ${!t.person ? "checked" : ""}> Zastosuj do wszystkich z „${esc(t.merchant)}” (${same})</label>` : ""}
+    <div class="catgrid">${cats.map(c => `<button class="catbtn" data-setcat="${c}" data-id="${id}" aria-pressed="${t.cat === c}"><span>${CATS[c].icon}</span><span>${CATS[c].name}</span></button>`).join("")}</div>
+    ${!manual && raw.amount < 0 ? `
+    <details class="split" ${parts.length ? "open" : ""}><summary>✂️ Podziel na części${parts.length ? ` (${parts.length + 1})` : " (np. zakupy + drogeria)"}</summary>
+      ${parts.map((p, i) => `<div class="field"><span>${CATS[p.cat].icon} ${CATS[p.cat].name}</span><span class="num">${money(p.amt, true)}<button class="xs" data-splitdel="${i}" data-id="${id}" aria-label="Usuń część">×</button></span></div>`).join("")}
+      <div class="field"><span>${CATS[t.cat].icon} Reszta: ${CATS[t.cat].name}</span><b class="num">${money(-rest, true)}</b></div>
+      <div class="qa-row" style="margin:6px 0 10px"><input class="inp" id="spAmt" type="number" inputmode="decimal" step="0.01" placeholder="kwota części">
+        <select class="inp" id="spCat">${SPEND_CATS.filter(c => c !== "unknown").map(c => `<option value="${c}">${CATS[c].icon} ${CATS[c].name}</option>`).join("")}</select></div>
+      <button class="btn ghost" data-act="splitAdd" data-id="${id}" style="margin-bottom:10px">Odetnij tę część</button>
+    </details>` : ""}
     <div class="kv">
-      <span>Kontrahent</span><b>${esc(t.contractor)}</b>
-      <span>Tytuł</span><b>${esc(t.title)}</b>
-      ${t.cat === "tennis" && t.amount < 0 ? `<span>Tenis</span><b>${tennisLabel(-t.amount, t.date)} (cennik ${money(tennisRate(t.date))}/h)</b>` : ""}
-      <span>Konto</span><b>${esc(t.account)}${t.pending ? " · oczekuje na zaksięgowanie" : ""}</b>
+      ${manual ? `<span>Wpisane</span><b>${esc(raw.title)}</b>` : `
+      <span>Kontrahent</span><b>${esc(raw.contractor)}</b>
+      <span>Tytuł</span><b>${esc(raw.title)}</b>`}
+      ${t.cat === "tennis" && raw.amount < 0 ? `<span>Tenis</span><b>${tennisLabel(-raw.amount, raw.date)} (cennik ${money(tennisRate(raw.date))}/h)</b>` : ""}
+      ${manual ? "" : `<span>Konto</span><b>${esc(raw.account)}${raw.pending ? " · oczekuje na zaksięgowanie" : ""}</b>`}
     </div>
     <div style="height:14px"></div>
-    <button class="btn ghost" data-act="close">Gotowe</button>`);
+    <button class="btn ghost" data-act="close">Gotowe</button>
+    ${manual ? `<button class="btn ghost" data-act="delTx" data-id="${id}" style="color:#d33">Usuń ten wpis</button>` : ""}`);
 }
+
+/* ============================================================
+   Szybkie dodawanie: „tenis 500 gotówką”, „pizza 64 wczoraj”, „+60 Bartek za kort”
+   ============================================================ */
+const QUICK_KW = [
+  [/TENIS|KORT|SPARING/, "tennis"],
+  [/PALIW|BENZYN|TANKOW|DIESEL|\bROPA\b|\bLPG\b|ORLEN|\bBP\b|SHELL|MOYA|CIRCLE K/, "fuel"],
+  [/OBIAD|PIZZ|KEBAB|RESTAURAC|JEDZENIE|KNAJP|\bKAWA|KAWIARN|KARCZM|BURGER|LUNCH|SUSHI|MCDONALD|\bKFC\b|\bLODY|SNIADANI|KOLACJ|ZAPIEKAN/, "eatout"],
+  [/ZAKUP|SPOZYW|BIEDR|LIDL|ZABK|KAUFLAND|AUCHAN|CARREFOUR|\bDINO\b|NETTO|STOKROTK|WARZYW|PIEKARN|MIESN|\bTARG/, "groceries"],
+  [/SILOWN|BASEN|SQUASH|PADEL|ROWER|NARTY|SKIPASS|KARNET|TRENING|BADMINTON|PILK|SPORT/, "sport"],
+  [/MECHANIK|MYJNI|OPON|WARSZTAT|PARKING|PARKOMAT|AUTOSTRAD|PRZEGLAD|\bOLEJ|WULKANIZ|\bAUTO\b/, "car"],
+  [/LEKARZ|APTEK|\bLEKI|DENTYST|FIZJO|MASAZ|OKULIST|BADANI/, "health"],
+  [/UBRAN|\bBUTY|KURTK|SPODNI|KOSZUL|BLUZ|SKARPET/, "clothes"],
+  [/DROGERI|ROSSMANN|HEBE|CHEMI|MEBL|CASTORAM|LEROY|\bOBI\b|IKEA|NARZEDZ|FRYZJER|BARBER/, "home"],
+  [/KINO|KONCERT|BILET|WYJAZD|HOTEL|NOCLEG|PIWO|\bBAR\b|IMPREZ|\bKLUB|TEATR|\bGRY\b|WAKACJ|BOWLING|URLOP/, "fun"],
+  [/PREZENT|URODZIN|IMIENIN|SLUB|WESEL|KWIAT/, "gifts"],
+  [/RACHUN|\bPRAD|\bGAZ\b|CZYNSZ|PODATEK|\bZUS\b|\bWODA|SMIECI|TELEFON|INTERNET/, "bills"],
+  [/ABONAMENT|SUBSKRYP|NETFLIX|SPOTIFY|YOUTUBE/, "subs"],
+  [/UBEZPIECZ|POLISA|\bOC\b/, "insurance"],
+  [/ALLEGRO|AMAZON|ELEKTRON|\bTEMU\b|ZALANDO|MEDIA EXPERT|\bRTV/, "shopping"],
+  [/^DLA |POZYCZ|ODDALEM|ODDALAM/, "people"],
+];
+const isoDay = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+function parseQuick(text) {
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const tokens = text.trim().split(/\s+/).filter(Boolean);
+  const drop = new Array(tokens.length).fill(false);
+  let amount = null, date = null, cash = null, plus = /^\s*\+/.test(text);
+  const DAYS = ["NIEDZIEL", "PONIEDZIAL", "WTOR", "SROD", "CZWART", "PIAT", "SOBOT"];
+  tokens.forEach((w, i) => {
+    const n = norm(w).replace(/[,;!?]+$/, "");
+    let m;
+    if ((m = n.match(/^(\d{1,2})[.\/](\d{1,2})(?:[.\/](\d{2,4}))?$/))) {
+      const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : today.getFullYear();
+      date = `${y}-${String(m[2]).padStart(2, "0")}-${String(m[1]).padStart(2, "0")}`; drop[i] = true;
+    }
+    else if (amount === null && (m = n.match(/^([+-]?)(\d+(?:[.,]\d{1,2})?)(ZL|PLN|ZLOTYCH|ZLOTE|K)?$/))) {
+      amount = parseFloat(m[2].replace(",", ".")) * (m[3] === "K" ? 1000 : 1); if (m[1] === "+") plus = true; drop[i] = true;
+    }
+    else if (/^(ZL|PLN|ZLOTYCH|ZLOTE|ZLOTY)$/.test(n)) drop[i] = true;
+    else if (/^(DZIS|DZISIAJ)$/.test(n)) { date = isoDay(today); drop[i] = true; }
+    else if (n === "WCZORAJ") { date = isoDay(new Date(today - 864e5)); drop[i] = true; }
+    else if (n === "PRZEDWCZORAJ") { date = isoDay(new Date(today - 2 * 864e5)); drop[i] = true; }
+    else if (DAYS.some(d => n.startsWith(d)) && n.length >= 4) {
+      const want = DAYS.findIndex(d => n.startsWith(d)); const back = (today.getDay() - want + 7) % 7;
+      date = isoDay(new Date(today - back * 864e5)); drop[i] = true;
+    }
+    else if (/^(GOTOW|CASH|KESZ)/.test(n)) { cash = true; drop[i] = true; }
+    else if (/^(KART|BLIK|PRZELEW)/.test(n)) { cash = false; drop[i] = true; }
+  });
+  // „za gotówkę”, „w sobotę”: przyimek przed usuniętym słowem też wylatuje
+  tokens.forEach((w, i) => { if (/^(ZA|W|WE|NA|PRZEZ)$/.test(norm(w)) && (drop[i + 1] || i === tokens.length - 1)) drop[i] = true; });
+  const desc = tokens.filter((_, i) => !drop[i]).join(" ").replace(/^[+\-–,\s]+|[,\s]+$/g, "");
+  const hay = norm(desc);
+  if (/^(DOSTAL|WPLYW|ODDAL|ODDALA|ZWROT OD|PRZYCHOD|SPRZEDAL)/.test(hay) || / ODDAL(A)? /.test(" " + hay + " ")) plus = true;
+  let cat = null;
+  for (const [re, c] of QUICK_KW) if (re.test(hay)) { cat = c; break; }
+  if (!cat) for (const [re, , c] of RULES) if (re.test(hay)) { cat = c; break; }
+  if (plus && (!cat || cat === "people")) cat = "inc_other";
+  if (!cat) cat = "other";
+  return { amount, date: date || isoDay(today), cash: cash ?? !plus, plus, cat, desc: desc ? desc[0].toUpperCase() + desc.slice(1) : "" };
+}
+
+let QA = null;
+function recentManual() {
+  const seen = new Set(), out = [];
+  for (const t of Object.values(S.txns).filter(t => t.src === "manual").sort((a, b) => (b.created || 0) - (a.created || 0))) {
+    const k = norm(t.contractor); if (seen.has(k)) continue; seen.add(k); out.push(t); if (out.length >= 6) break;
+  }
+  return out;
+}
+function openAdd() {
+  QA = { text: "", catManual: null, dateManual: null, cashManual: null };
+  const rec = recentManual();
+  openSheet("Dodaj wydatek", "Napisz jak do kumpla, resztę zgadnę.", `
+    <input class="search qa-input" id="qaText" placeholder="np. tenis 500 gotówką" autocomplete="off" enterkeyhint="done">
+    ${rec.length ? `<div class="chips-wrap" id="qaRecent">${rec.map(t => `<button class="choice" data-qfill="${esc(t.contractor)}">${CATS[S.txCat[t.id] || "other"].icon} ${esc(t.contractor)}</button>`).join("")}</div>` : ""}
+    <div id="qaPreview"></div>`);
+  updateQa();
+  setTimeout(() => $("#qaText")?.focus(), 250);
+}
+function qaState() {
+  const p = parseQuick(QA.text);
+  return Object.assign(p, {
+    cat: QA.catManual || p.cat,
+    date: QA.dateManual || p.date,
+    cash: p.plus ? false : (QA.cashManual ?? p.cash),
+  });
+}
+function updateQa() {
+  const box = $("#qaPreview"); if (!box) return;
+  const q = qaState();
+  const pick = q.plus ? ["inc_other", "tennis", "people", "eatout", "fun", "other"] : ["tennis", "eatout", "groceries", "fuel", "sport", "fun", "car", "home", "health", "clothes", "gifts", "people", "bills", "other"];
+  if (!pick.includes(q.cat)) pick.unshift(q.cat);
+  box.innerHTML = `
+    <div class="qa-amt num ${q.plus ? "plus" : ""}">${q.amount ? (q.plus ? "+" : "−") + money(q.amount, q.amount % 1 !== 0) : "— zł"}</div>
+    <div class="qa-desc">${CATS[q.cat].icon} ${esc(q.desc || CATS[q.cat].name)} · ${dayLabel(q.date)}${q.cash ? " · 💵 gotówka" : ""}</div>
+    <div class="chips-wrap">${pick.map(c => `<button class="choice" data-qacat="${c}" aria-pressed="${q.cat === c}">${CATS[c].icon} ${CATS[c].name}</button>`).join("")}</div>
+    <div class="qa-row"><input class="inp" type="date" id="qaDate" value="${q.date}">
+      ${q.plus ? "" : `<label class="check" style="padding:8px 10px"><input type="checkbox" id="qaCash" ${q.cash ? "checked" : ""}> Gotówką</label>`}</div>
+    <button class="btn" data-act="qaGo" ${q.amount ? "" : "disabled style=\"opacity:.45\""}>Dodaj${q.amount ? " " + money(q.amount, q.amount % 1 !== 0) : ""}</button>
+    <div class="qa-hint">${q.cash ? "Gotówka z bankomatu jest już policzona, więc tę kwotę przesunę z „Gotówki” do kategorii " + CATS[q.cat].name + "." : "Wpływ: zacznij od „+” albo napisz „oddał”, „zwrot od…”."} Rozumiem też: wczoraj, w sobotę, 14.12.</div>`;
+}
+function addManual() {
+  const q = qaState();
+  if (!q.amount) { toast("Wpisz kwotę, np. tenis 500"); return; }
+  const id = "m" + Date.now().toString(36);
+  S.txns[id] = { id, src: "manual", created: Date.now(), date: q.date, bookDate: q.date, contractor: q.desc || CATS[q.cat].name, rawContractor: q.desc || CATS[q.cat].name, title: QA.text.trim(), cpAccount: "", details: "RĘCZNIE", txnNo: "", amount: q.plus ? q.amount : -q.amount, currency: "PLN", account: q.cash ? "Gotówka" : "Wpisane ręcznie", balance: "", pending: false, cash: q.cash };
+  S.txCat[id] = q.cat;
+  if (q.date < S.startDate) toast("Uwaga: data przed początkiem liczenia (" + S.startDate + ")");
+  save(); buzz();
+  render._dirty = true; closeSheet();
+  toast(`Dodane: ${CATS[q.cat].icon} ${q.desc || CATS[q.cat].name} ${money(q.amount, q.amount % 1 !== 0)}`, () => { delete S.txns[id]; delete S.txCat[id]; save(); render(); });
+}
+
 function openSheet(title, sub, body) {
   $("#sheet").innerHTML = `<div class="grab"></div>
     <div class="sheet-head"><div><h3>${title}</h3>${sub ? `<div class="sub" style="margin:0">${sub}</div>` : ""}</div>
@@ -1032,7 +1216,7 @@ function applyBack() {
   else if (ui.view !== "overview") { ui.view = "overview"; render(); scrollTo(0, 0); }
 }
 addEventListener("popstate", applyBack);
-addEventListener("keydown", e => { if (e.key === "Escape") popLayer(); });
+addEventListener("keydown", e => { if (e.key === "Escape") popLayer(); else if (e.key === "Enter" && e.target.id === "qaText") { e.preventDefault(); addManual(); } });
 function goView(v) {
   if (v === ui.view && !ui.catDetail) return;
   if (v === "overview") { popLayer(); return; }
@@ -1051,6 +1235,24 @@ document.addEventListener("click", e => {
   if (d.acc) { ui.acc = d.acc; ui.catDetail = null; render(); }
   else if (d.month !== undefined) { ui.month = d.month || null; render(); }
   else if (d.act === "close") closeSheet();
+  else if (d.act === "undo") { const u = toast._undo; $("#toast").classList.remove("show", "undo"); toast._undo = null; if (u) { u(); toast("Cofnięte"); } }
+  else if (d.act === "add") openAdd();
+  else if (d.qacat) { QA.catManual = d.qacat; updateQa(); }
+  else if (d.qfill !== undefined) { const i = $("#qaText"); i.value = d.qfill + " "; QA.text = i.value; QA.catManual = null; updateQa(); i.focus(); }
+  else if (d.act === "qaGo") addManual();
+  else if (d.lf) { ui.lf = d.lf; render(); }
+  else if (d.splitdel !== undefined) { S.splits[d.id].splice(+d.splitdel, 1); if (!S.splits[d.id].length) delete S.splits[d.id]; save(); render(); openTx(d.id); }
+  else if (d.act === "splitAdd") {
+    const amt = Math.round(parseFloat(String($("#spAmt").value).replace(",", ".")) * 100) / 100, raw = S.txns[d.id];
+    const used = (S.splits[d.id] || []).reduce((s, p) => s + p.amt, 0);
+    if (!(amt > 0) || amt >= -raw.amount - used + 0.001) { toast("Część musi być mniejsza niż reszta (" + money(-raw.amount - used, true) + ")"); return; }
+    (S.splits[d.id] ||= []).push({ amt, cat: $("#spCat").value }); save(); buzz(); render(); openTx(d.id);
+    toast(`Odcięte: ${CATS[$("#spCat")?.value || "other"]?.icon || ""} ${money(amt, true)}`);
+  }
+  else if (d.act === "delTx") {
+    if (el.dataset.armed) { const keep = S.txns[d.id], cat = S.txCat[d.id]; delete S.txns[d.id]; delete S.txCat[d.id]; save(); render._dirty = true; closeSheet(); toast("Wpis usunięty", () => { S.txns[d.id] = keep; if (cat) S.txCat[d.id] = cat; save(); render(); }); }
+    else { el.dataset.armed = "1"; el.textContent = "Na pewno? Stuknij jeszcze raz"; setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = "Usuń ten wpis"; } }, 4000); }
+  }
   else if (d.bank) bankConnect(d.bank);
   else if (d.act === "bankSync") { el.textContent = "Pobieram…"; bankPull(true); }
   else if (d.view) goView(d.view);
@@ -1064,17 +1266,19 @@ document.addEventListener("click", e => {
   }
   else if (d.tx) openTx(d.tx);
   else if (d.assign) {
-    S.merchantCat[d.assign] = d.c; save();
-    toast(`Zapamiętane: ${CATS[d.c].icon} ${CATS[d.c].name}`); render();
+    const prev = S.merchantCat[d.assign];
+    S.merchantCat[d.assign] = d.c; save(); buzz();
+    toast(`Zapamiętane: ${CATS[d.c].icon} ${CATS[d.c].name}`, () => { if (prev) S.merchantCat[d.assign] = prev; else delete S.merchantCat[d.assign]; save(); render(); }); render();
   }
   else if (d.setcat) {
     render._dirty = false;
     const t = ENRICHED.find(x => x.id === d.id) || Object.assign({}, S.txns[d.id], classify(S.txns[d.id]));
-    if ($("#applyAll").checked) {
+    const snap = { mc: { ...S.merchantCat }, tc: { ...S.txCat } };
+    if ($("#applyAll")?.checked) {
       S.merchantCat[t.mkey] = d.setcat;
       for (const x of ENRICHED) if (x.mkey === t.mkey) delete S.txCat[x.id];
     } else S.txCat[t.id] = d.setcat;
-    save(); closeSheet(); toast(`${CATS[d.setcat].icon} ${CATS[d.setcat].name}`); render();
+    save(); buzz(); closeSheet(); toast(`${CATS[d.setcat].icon} ${CATS[d.setcat].name}`, () => { S.merchantCat = snap.mc; S.txCat = snap.tc; save(); render(); }); render();
   }
   else if (d.acctype) { S.accounts[d.acctype].type = d.t; save(); render(); }
   else if (d.act === "import") $("#file").click();
@@ -1108,8 +1312,9 @@ $("#scrim").addEventListener("click", closeSheet);
   sh.addEventListener("touchstart", e => { y0 = sh.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
   sh.addEventListener("touchend", e => { if (y0 !== null && e.changedTouches[0].clientY - y0 > 90) closeSheet(); y0 = null; }); }
 document.addEventListener("input", e => {
+  if (e.target.id === "qaText") { QA.text = e.target.value; updateQa(); return; }
   if (e.target.id === "noteText") {
-    const v = e.target.value.trim(); S.notes ||= {};
+    const v = e.target.value.trim(); S.notes ||= {}; S.splits ||= {}; S.merchantName ||= {};
 S.bank = Object.assign({ url: "https://finanse-bank.wardasiu.workers.dev", token: "", lastPull: 0, status: null }, S.bank);
     if (v) S.notes[e.target.dataset.id] = v; else delete S.notes[e.target.dataset.id];
     save(); render._dirty = true; return;
@@ -1117,6 +1322,18 @@ S.bank = Object.assign({ url: "https://finanse-bank.wardasiu.workers.dev", token
   if (e.target.id === "q") { ui.q = e.target.value; const pos = e.target.selectionStart; render(); const q = $("#q"); q.focus(); q.setSelectionRange(pos, pos); }
 });
 document.addEventListener("change", e => {
+  const id = e.target.dataset.id, raw = id && S.txns[id];
+  if (e.target.id === "qaDate") { QA.dateManual = e.target.value; updateQa(); return; }
+  if (e.target.id === "qaCash") { QA.cashManual = e.target.checked; updateQa(); return; }
+  if (e.target.id === "mName" && raw) {
+    const v = e.target.value.trim();
+    if (raw.src === "manual") { if (v) raw.contractor = raw.rawContractor = v; }
+    else { const k = norm(classify(Object.assign({}, raw, { _noName: 1 })).mkey); if (v && v !== k) S.merchantName[k] = v; else delete S.merchantName[k]; }
+    save(); render._dirty = true; $("#sheet h3").textContent = v || "—"; toast("Nazwa zmieniona"); return;
+  }
+  if (e.target.id === "mAmt" && raw) { const v = Math.abs(parseFloat(String(e.target.value).replace(",", "."))); if (v > 0) { raw.amount = raw.amount > 0 ? v : -v; save(); render._dirty = true; toast("Kwota zmieniona"); } return; }
+  if (e.target.id === "mDate" && raw && e.target.value) { raw.date = raw.bookDate = e.target.value; save(); render._dirty = true; toast("Data zmieniona"); return; }
+  if (e.target.id === "mCash" && raw) { raw.cash = e.target.checked; raw.account = raw.cash ? "Gotówka" : "Wpisane ręcznie"; save(); render._dirty = true; return; }
   if (e.target.id === "bankToken") { S.bank.token = e.target.value.trim(); save(); render(); bankPull(false); return; }
   const tk = { tRate: "rate", tSummer: "summer", tMs: "ms" }[e.target.id];
   if (tk && e.target.value !== "" && +e.target.value >= 0) { S.tennis[tk] = +e.target.value; save(); toast("Zapisane"); }
