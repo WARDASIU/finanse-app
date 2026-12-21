@@ -28,9 +28,22 @@ const CATS = {
   hold:       { name: "Blokady techniczne", icon: "⏸️", excluded: true },
   inc_salary: { name: "Wynagrodzenie", icon: "💼", income: true },
   inc_invoice:{ name: "Faktury (firma)", icon: "📄", income: true },
+  inc_gift:   { name: "Pieniądze w prezencie", icon: "🎉", income: true },
   inc_other:  { name: "Inne wpływy i zwroty", icon: "➕", income: true },
 };
-const SPEND_CATS = Object.keys(CATS).filter(k => !CATS[k].excluded && !CATS[k].income);
+// własne kategorie (S.customCats): wydatkowe wpadają przed „Inne”, wpływy na koniec
+const BASE_CATS = { ...CATS };
+let SPEND_CATS = [];
+function applyCustomCats() {
+  const cc = S.customCats || {};
+  for (const k of Object.keys(CATS)) delete CATS[k];
+  for (const [k, v] of Object.entries(BASE_CATS)) {
+    if (k === "other") for (const [ck, c] of Object.entries(cc)) if (!c.income) CATS[ck] = { name: c.name, icon: c.icon || "🏷️", custom: true };
+    CATS[k] = v;
+  }
+  for (const [ck, c] of Object.entries(cc)) if (c.income) CATS[ck] = { name: c.name, icon: c.icon || "💰", income: true, custom: true };
+  SPEND_CATS = Object.keys(CATS).filter(k => !CATS[k].excluded && !CATS[k].income);
+}
 
 /* Reguły: [wzorzec (na tekście bez polskich znaków, WIELKIMI), nazwa sklepu lub null, kategoria]
    Kolejność ma znaczenie: wygrywa pierwsza pasująca. */
@@ -133,11 +146,13 @@ const GATEWAY = /PAYPRO|PAYU|AUTOPAY|PAYNOW|NUVEI|PRZELEWY24|DOTPAY|TPAY|BLUE ME
    Stan + zapis w telefonie
    ============================================================ */
 const KEY = "fh.v1";
-const DEFAULT_STATE = { txns: {}, accounts: {}, owner: "", merchantCat: {}, txCat: {}, notes: {}, splits: {}, merchantName: {}, tennis: { rate: 100, summer: 80, ms: 15 }, bank: { url: "https://finanse-bank.wardasiu.workers.dev", token: "", lastPull: 0, status: null }, startDate: "2026-09-01" };
+const DEFAULT_STATE = { txns: {}, accounts: {}, owner: "", merchantCat: {}, txCat: {}, notes: {}, splits: {}, merchantName: {}, tennis: { rate: 100, summer: 80, ms: 15 }, customCats: {}, startDate: "2026-09-01" };
 let S = load();
 S.tennis = Object.assign({ rate: 100, summer: 80, ms: 15 }, S.tennis);
 S.notes ||= {}; S.splits ||= {}; S.merchantName ||= {};
-S.bank = Object.assign({ url: "https://finanse-bank.wardasiu.workers.dev", token: "", lastPull: 0, status: null }, S.bank);
+S.customCats ||= {};
+if (S.bank) { delete S.bank; save(); } // połączenie z bankiem zostało usunięte (razem z hasłem)
+applyCustomCats();
 const ui = { view: "overview", month: null, acc: "all", catDetail: null, q: "", lf: "all" };
 
 function load() {
@@ -334,6 +349,7 @@ function classify(t) {
   // Dla przelewów do osób zapamiętana kategoria osoby działa tylko, gdy tytuł nic nie mówi
   if (S.merchantCat[mkey] && !(person && purposeCat())) cat = S.merchantCat[mkey];
   if (S.txCat[t.id]) cat = S.txCat[t.id];
+  if (!CATS[cat]) cat = t.amount > 0 ? "inc_other" : "unknown"; // np. usunięta własna kategoria
   return { merchant, mkey, cat, ruleCat, purpose, person, note: (S.notes || {})[t.id] || "" };
 }
 
@@ -466,7 +482,7 @@ function welcome() {
       <li><b>Pobierz</b> → format <b>CSV</b></li>
       <li>Wybierz tutaj pobrany plik (możesz kilka naraz: osobiste i firmowe) albo w Plikach stuknij <b>Udostępnij → Finanse</b></li>
     </ol>
-    <p class="note" style="margin:12px 0 0">Możesz też zacząć bez pliku: wpisuj wydatki przyciskiem <b>+</b>. Automatyczne pobieranie z banku jest opcjonalne (zakładka Dane).</p>
+    <p class="note" style="margin:12px 0 0">Możesz też zacząć bez pliku: wpisuj wydatki przyciskiem <b>+</b>.</p>
   </div>`;
 }
 
@@ -520,7 +536,6 @@ function overview() {
   const tennis = byCat.tennis;
 
   return `
-  ${expiringConsent() ? `<button class="banner" data-go="settings">🏦 Zgoda banku wygasa ${expiringConsent()}. Stuknij, żeby ją odnowić (logowanie w Moje ING).</button>` : ""}
   ${unknown ? `<button class="banner" data-go="inbox">❓ <b>${unknown.m.size}</b> ${plural(unknown.m.size, "sklep czeka", "sklepy czekają", "sklepów czeka")} na kategorię (${money(unknown.sum)}). Stuknij, żeby przypisać.</button>` : ""}
   <div class="card">
     <div class="hero-label">Wydatki · ${ui.month ? monthName(ui.month) : "cały okres"}</div>
@@ -685,13 +700,8 @@ function installCard() {
 }
 
 /* ============================================================
-   Bank: automatyczne pobieranie przez serwer (Enable Banking)
+   Duplikaty: te same płatności z różnych źródeł (CSV, starsze dane z banku)
    ============================================================ */
-function expiringConsent() {
-  const c = (S.bank.status?.connections || []).map(c => Date.parse(c.validUntil)).filter(Boolean).sort()[0];
-  if (!c || c - Date.now() > 14 * 864e5) return "";
-  return c < Date.now() ? "— już wygasła" : new Date(c).toLocaleDateString("pl-PL");
-}
 function accNumber(name) {
   for (const [n, a] of Object.entries(S.accounts)) if (n === name || name.startsWith(n) || n.startsWith(name)) return a.number || "";
   return "";
@@ -710,78 +720,53 @@ function dedupeBank() {
     if (i >= 0) { list.splice(i, 1); delete S.txns[id]; }
   }
 }
-function importBank(data) {
-  // serwer trzyma tylko ostatnie ~90 dni: podmieniamy transakcje z banku tylko od najstarszej przysłanej daty
-  const from = (data.transactions || []).reduce((m, b) => (!m || b.date < m ? b.date : m), "");
-  // konta założone wyłącznie przez bank (bez transakcji z CSV) budujemy od nowa z nazw, które przysłał serwer;
-  // naprawia to też stare wpisy nazwane imieniem właściciela z pierwszej wersji
-  const csvAcc = new Set(Object.values(S.txns).filter(t => t.src !== "bank").map(t => t.account));
-  const bankAcc = new Set(Object.values(S.txns).filter(t => t.src === "bank").map(t => t.account));
-  const prevType = {};
-  if (from) { // tylko gdy serwer coś przysłał, inaczej nic nie ruszamy
-    for (const [name, a] of Object.entries(S.accounts)) if (bankAcc.has(name) && !csvAcc.has(name)) { prevType[name] = a.type; delete S.accounts[name]; }
-    for (const [id, t] of Object.entries(S.txns)) if (t.src === "bank" && !S.accounts[t.account]) delete S.txns[id];
-  }
-  if (from) for (const [id, t] of Object.entries(S.txns)) if (t.src === "bank" && t.date >= from) delete S.txns[id];
-  const byNum = {}, byName = {};
-  for (const [name, a] of Object.entries(S.accounts)) { if (a.number) byNum[a.number] = name; byName[norm(name)] = name; }
-  for (const b of data.transactions || []) {
-    const num = String(b.accountIban || "").slice(-26);
-    let name = byNum[num] || byName[norm(b.accountName || "")];
-    if (!name) {
-      name = b.accountName || "Konto ING";
-      S.accounts[name] ||= { number: num, type: prevType[name] || b.accountType || (/FIRM|VAT|BIZNES/i.test(name) ? "business" : "personal") };
-      byNum[num] = name; byName[norm(name)] = name;
-    }
-    S.txns[b.id] = { id: b.id, src: "bank", date: b.date, bookDate: b.bookDate, contractor: b.contractor || "", rawContractor: b.contractor || "", title: b.title || "", cpAccount: b.cpAccount || "", details: b.details || "", txnNo: b.txnNo || "", amount: +b.amount, currency: b.currency || "PLN", account: name, balance: b.balance || "", pending: !!b.pending };
-  }
-  dedupeBank();
-  S.bank.lastPull = Date.now();
-  S.bank.status = { lastSync: data.lastSync, connections: data.connections, configured: data.configured, lastError: data.lastError };
-  save();
+
+/* ============================================================
+   Własne kategorie
+   ============================================================ */
+const CAT_ICONS = ["🏷️", "🐶", "👶", "🎓", "📚", "🎮", "✈️", "🚬", "🍺", "💇", "🧘", "🛠️", "🏍️", "🎣", "💰", "🎉", "🧧", "💸"];
+let NC = null;
+function openNewCat(ctx) {
+  NC = Object.assign({ income: false, icon: "🏷️" }, ctx);
+  if (ctx.from === "qa") NC.income = qaState().plus;
+  openSheet("Nowa kategoria", "Pojawi się wszędzie przy wyborze kategorii.", `
+    <div class="seg" style="margin:4px 0 12px"><button data-nckind="0" aria-pressed="${!NC.income}">Wydatek</button><button data-nckind="1" aria-pressed="${NC.income}">Wpływ</button></div>
+    <input class="search" id="ncName" placeholder="${NC.income ? "np. Sprzedaż na OLX" : "np. Pies, Dziecko, Kursy"}" maxlength="40" autocomplete="off">
+    <div class="chips-wrap" id="ncIcons">${CAT_ICONS.map(i => `<button class="choice" data-ncicon="${i}" aria-pressed="${NC.icon === i}">${i}</button>`).join("")}</div>
+    <button class="btn" data-act="ncSave">Dodaj kategorię</button>`);
+  setTimeout(() => $("#ncName")?.focus(), 250);
 }
-async function bankApi(path, opts = {}) {
-  if (!S.bank.token) throw new Error("Wpisz hasło synchronizacji w zakładce Dane");
-  const res = await fetch(S.bank.url.replace(/\/$/, "") + path, { ...opts, headers: { Authorization: "Bearer " + S.bank.token, "Content-Type": "application/json" } });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Błąd serwera " + res.status);
-  return data;
+function saveNewCat() {
+  const name = ($("#ncName")?.value || "").trim().slice(0, 40);
+  if (!name) { toast("Wpisz nazwę kategorii"); return; }
+  const dup = Object.entries(CATS).find(([, c]) => norm(c.name) === norm(name));
+  const id = dup ? dup[0] : "u" + Date.now().toString(36);
+  if (!dup) { S.customCats[id] = { name, icon: NC.icon, income: NC.income }; applyCustomCats(); }
+  save(); buzz();
+  const ctx = NC; NC = null;
+  if (ctx.from === "qa" && QA) { QA.catManual = id; QA.kind = CATS[id].income ? "in" : "out"; reopenAdd(); }
+  else if (ctx.from === "tx" && S.txns[ctx.id]) { S.txCat[ctx.id] = id; render._dirty = true; openTx(ctx.id); }
+  else { closeSheet(); render(); }
+  toast(dup ? `Już jest: ${CATS[id].icon} ${CATS[id].name}` : `Nowa kategoria: ${CATS[id].icon} ${name}`);
 }
-async function bankPull(force) {
-  if (!S.bank.token) return;
-  try {
-    const before = Object.keys(S.txns).length;
-    const data = force ? await bankApi("/api/sync", { method: "POST" }) : await bankApi("/api/transactions");
-    importBank(data);
-    render();
-    const n = Object.keys(S.txns).length - before;
-    if (force || n > 0) toast(data.note || (n > 0 ? `Z banku: ${n} ${plural(n, "nowa transakcja", "nowe transakcje", "nowych transakcji")}` : "Z banku: wszystko aktualne"));
-  } catch (err) { if (force) toast(err.message); }
+function deleteCustomCat(id) {
+  const c = S.customCats[id]; if (!c) return;
+  const fb = c.income ? "inc_other" : "other";
+  const snap = JSON.stringify({ cc: S.customCats, tc: S.txCat, mc: S.merchantCat, sp: S.splits });
+  delete S.customCats[id];
+  for (const m of [S.txCat, S.merchantCat]) for (const k of Object.keys(m)) if (m[k] === id) m[k] = fb;
+  for (const ps of Object.values(S.splits)) for (const p of ps) if (p.cat === id) p.cat = fb;
+  applyCustomCats(); save(); render();
+  toast(`Usunięta: ${c.name} (wpisy przeszły do „${CATS[fb].name}”)`, () => { const o = JSON.parse(snap); S.customCats = o.cc; S.txCat = o.tc; S.merchantCat = o.mc; S.splits = o.sp; applyCustomCats(); save(); render(); });
 }
-async function bankConnect(type) {
-  try { const r = await bankApi("/api/connect", { method: "POST", body: JSON.stringify({ type }) }); location.href = r.url; }
-  catch (err) { toast(err.message); }
-}
-function bankCard() {
-  const st = S.bank.status;
-  const conns = st?.connections || [];
-  const fmtD = iso => iso ? new Date(iso).toLocaleString("pl-PL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
-  // jedno logowanie w Moje ING daje i konta osobiste, i firmowe, więc jest jeden przycisk
-  const c = conns.slice().sort((a, b) => Date.parse(b.validUntil) - Date.parse(a.validUntil))[0];
-  const nAcc = conns.reduce((n, x) => n + (x.accounts || []).length, 0);
-  const row = () => `<div class="field"><span>ING (osobiste i firmowe)<br><span class="mini-sub">${c ? `połączone · ${nAcc} ${plural(nAcc, "konto", "konta", "kont")} · zgoda do ${new Date(c.validUntil).toLocaleDateString("pl-PL")}` : "niepołączone"}</span></span>
-      <button class="choice" data-bank="${c ? c.type : "personal"}">${c ? "Odnów" : "Połącz"}</button></div>`;
-  const on = !!S.bank.token;
-  return `<details class="card" ${on ? "open" : ""}>
-    <summary style="cursor:pointer;list-style:none"><h2 style="display:inline">🏦 Automatycznie z banku</h2> <span class="tag">${on ? (conns.length ? "włączone" : "w konfiguracji") : "opcjonalne"}</span>
-      ${on ? "" : '<p class="note" style="margin:6px 0 0">Nie musisz tego włączać: aplikacja działa w pełni na plikach CSV z ING i wpisach z przycisku +. Połączenie z bankiem tylko oszczędza Ci pobierania plików. Stuknij, żeby skonfigurować.</p>'}</summary>
-    <div style="height:8px"></div>
-    <div class="field"><span>Hasło synchronizacji</span><input type="password" id="bankToken" autocomplete="off" value="${esc(S.bank.token)}" placeholder="wpisz" style="width:150px;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text)"></div>
-    ${S.bank.token ? `${st && !st.configured ? '<p class="note">Serwer czeka jeszcze na klucz Enable Banking.</p>' : ""}
-    ${row()}
-    <p class="note" style="margin:8px 0">Serwer pobiera transakcje 3 razy dziennie, a aplikacja zaciąga je przy każdym otwarciu. Ostatnio z banku: ${fmtD(st?.lastSync)}.${st?.lastError ? " Ostatni błąd: " + esc(st.lastError) : ""}</p>
-    <button class="btn" data-act="bankSync">Pobierz z banku teraz</button>` : '<p class="note" style="margin:6px 0 0">Wpisz hasło, które ustawiłeś na serwerze. Żeby wyłączyć, wyczyść to pole.</p>'}
-  </details>`;
+function customCatsCard() {
+  const cc = Object.entries(S.customCats);
+  return `<div class="card">
+    <h2>Twoje kategorie</h2>
+    ${cc.length ? cc.map(([id, c]) => `<div class="field"><span>${c.icon} ${esc(c.name)} <span class="mini-sub">${c.income ? "wpływ" : "wydatek"}</span></span><button class="xs" data-catdel="${id}" aria-label="Usuń kategorię ${esc(c.name)}">×</button></div>`).join("")
+      : '<p class="note" style="margin:0 0 10px">Brakuje Ci jakiejś kategorii? Dodaj własną, np. „Pies” albo wpływ „Sprzedaż na OLX”.</p>'}
+    <button class="btn ghost" data-newcat="settings">＋ Nowa kategoria</button>
+  </div>`;
 }
 
 function settingsView() {
@@ -795,7 +780,7 @@ function settingsView() {
     <p class="note" style="margin:0 0 12px">${n ? `W telefonie: <b>${n}</b> transakcji, najnowsza z ${ld}.` : "Brak danych."} Kolejne pliki możesz wczytywać spokojnie: duplikaty są pomijane, a transakcje „oczekujące” zastępowane zaksięgowanymi.</p>
     <button class="btn" data-act="import">Wczytaj plik CSV z ING</button>
   </div>
-  ${bankCard()}
+  ${customCatsCard()}
   <div class="card">
     <h2>Ustawienia</h2>
     <div class="field"><span>Licz wydatki od</span><input type="date" id="startDate" value="${S.startDate}"></div>
@@ -812,7 +797,7 @@ function settingsView() {
     <button class="btn ghost" data-act="restore">Przywróć z kopii</button>
     <button class="btn ghost" data-act="wipe" style="color:#d33">Usuń wszystkie dane z telefonu</button>
   </div>
-  <p class="note" style="text-align:center;margin:12px 0 20px">Dane są w pamięci tego telefonu. ${S.bank.token ? "Transakcje z banku przychodzą z Twojego prywatnego serwera." : "Bez połączenia z bankiem nic nie jest nigdzie wysyłane."}</p>`;
+  <p class="note" style="text-align:center;margin:12px 0 20px">Dane są tylko w pamięci tego telefonu i nigdzie nie są wysyłane.</p>`;
 }
 
 /* ============================================================
@@ -836,7 +821,7 @@ function openTx(id) {
     ${raw.amount < 0 ? `<label class="check" style="margin:6px 0 10px"><input type="checkbox" id="mCash" data-id="${esc(id)}" ${raw.cash ? "checked" : ""}> Zapłacone gotówką z bankomatu (nie liczę drugi raz)</label>` : ""}` : ""}
     <textarea id="noteText" data-id="${esc(id)}" rows="2" placeholder="${t.cat === "cash" ? "Na co poszła ta gotówka? Albo dodaj wydatek przyciskiem +" : "Notatka (opcjonalnie)"}" style="width:100%;font:inherit;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);margin:6px 0 10px">${esc(t.note)}</textarea>
     ${same > 1 ? `<label class="check"><input type="checkbox" id="applyAll" ${!t.person ? "checked" : ""}> Zastosuj do wszystkich z „${esc(t.merchant)}” (${same})</label>` : ""}
-    <div class="catgrid">${cats.map(c => `<button class="catbtn" data-setcat="${c}" data-id="${esc(id)}" aria-pressed="${t.cat === c}"><span>${CATS[c].icon}</span><span>${CATS[c].name}</span></button>`).join("")}</div>
+    <div class="catgrid">${cats.map(c => `<button class="catbtn" data-setcat="${c}" data-id="${esc(id)}" aria-pressed="${t.cat === c}"><span>${CATS[c].icon}</span><span>${esc(CATS[c].name)}</span></button>`).join("")}<button class="catbtn" data-newcat="tx" data-id="${esc(id)}"><span>＋</span><span>Nowa kategoria</span></button></div>
     ${!manual && raw.amount < 0 ? `
     <details class="split" ${parts.length ? "open" : ""}><summary>✂️ Podziel na części${parts.length ? ` (${parts.length + 1})` : " (np. zakupy + drogeria)"}</summary>
       ${parts.map((p, i) => `<div class="field"><span>${CATS[p.cat].icon} ${CATS[p.cat].name}</span><span class="num">${money(p.amt, true)}<button class="xs" data-splitdel="${i}" data-id="${esc(id)}" aria-label="Usuń część">×</button></span></div>`).join("")}
@@ -910,15 +895,25 @@ function parseQuick(text) {
   tokens.forEach((w, i) => { if (/^(ZA|W|WE|NA|PRZEZ)$/.test(norm(w)) && (drop[i + 1] || i === tokens.length - 1)) drop[i] = true; });
   const desc = tokens.filter((_, i) => !drop[i]).join(" ").replace(/^[+\-–,\s]+|[,\s]+$/g, "");
   const hay = norm(desc);
-  if (/^(DOSTAL|WPLYW|ODDAL|ODDALA|ZWROT OD|PRZYCHOD|SPRZEDAL)/.test(hay) || / ODDAL(A)? /.test(" " + hay + " ")) plus = true;
+  if (/^(DOSTAL|WPLYW|ODDAL|ODDALA|ZWROT OD|PRZYCHOD|SPRZEDAL|SPRZEDAZ|ZAROBIL|WYGRAL)/.test(hay) || / ODDAL(A)? /.test(" " + hay + " ")
+    || /(^| )OD (MAMY|TATY|BABCI|DZIADKA|RODZICOW|BRATA|SIOSTRY|SZEFA)( |$)|W PREZENCIE|NA URODZINY OD/.test(hay)) plus = true;
   let cat = null;
   for (const [re, c] of QUICK_KW) if (re.test(hay)) { cat = c; break; }
   if (!cat) for (const [re, , c] of RULES) if (re.test(hay)) { cat = c; break; }
-  if (plus && (!cat || cat === "people")) cat = "inc_other";
+  const spendCat = cat && !CATS[cat]?.income ? cat : null;
+  if (plus && !CATS[cat]?.income && (!cat || cat === "people" || cat === "gifts")) cat = incomeGuess(desc);
   if (!cat) cat = "other";
-  return { amount, date: date || isoDay(today), cash: cash ?? !plus, plus, cat, desc: desc ? desc[0].toUpperCase() + desc.slice(1) : "" };
+  return { amount, date: date || isoDay(today), cash: cash ?? !plus, cashWord: cash === true, plus, cat, spendCat, desc: desc ? desc[0].toUpperCase() + desc.slice(1) : "" };
 }
 
+function incomeGuess(desc) {
+  const h = norm(desc || "");
+  if (/PREZENT|URODZIN|IMIENIN|SWIET|GWIAZDK|OD MAMY|OD TATY|OD BABCI|OD DZIADK|OD RODZIC|KOPERT/.test(h)) return "inc_gift";
+  if (/WYPLAT|PENSJ|PREMI/.test(h)) return "inc_salary";
+  if (/FAKTUR|ZLECENI/.test(h)) return "inc_invoice";
+  for (const [k, c] of Object.entries(S.customCats)) if (c.income && h.includes(norm(c.name))) return k;
+  return "inc_other";
+}
 let QA = null;
 function recentManual() {
   const seen = new Set(), out = [];
@@ -927,10 +922,12 @@ function recentManual() {
   }
   return out;
 }
+function reopenAdd() { const keep = QA; openAdd(); QA = keep; const i = $("#qaText"); if (i) i.value = QA.text; updateQa(); }
 function openAdd() {
-  QA = { text: "", catManual: null, dateManual: null, cashManual: null };
+  QA = { text: "", catManual: null, dateManual: null, cashManual: null, kind: null };
   const rec = recentManual();
   openSheet("Dodaj wydatek", "Napisz jak do kumpla, resztę zgadnę.", `
+    <div class="seg" style="margin:2px 0 10px" id="qaKind"><button data-qakind="out" aria-pressed="true">Wydatek</button><button data-qakind="in" aria-pressed="false">Wpływ</button></div>
     <input class="search qa-input" id="qaText" placeholder="np. tenis 500 gotówką" autocomplete="off" enterkeyhint="done">
     ${rec.length ? `<div class="chips-wrap" id="qaRecent">${rec.map(t => `<button class="choice" data-qfill="${esc(t.contractor)}">${CATS[S.txCat[t.id] || "other"].icon} ${esc(t.contractor)}</button>`).join("")}</div>` : ""}
     <div id="qaPreview"></div>`);
@@ -939,36 +936,38 @@ function openAdd() {
 }
 function qaState() {
   const p = parseQuick(QA.text);
-  return Object.assign(p, {
-    cat: QA.catManual || p.cat,
-    date: QA.dateManual || p.date,
-    cash: p.plus ? false : (QA.cashManual ?? p.cash),
-  });
+  const plus = QA.kind ? QA.kind === "in" : p.plus;
+  let cat = QA.catManual || p.cat;
+  if (plus !== !!CATS[cat]?.income) cat = plus ? incomeGuess(p.desc) : (p.spendCat || "other");
+  return Object.assign(p, { plus, cat, date: QA.dateManual || p.date, cash: QA.cashManual ?? (plus ? p.cashWord : p.cash) });
 }
 function updateQa() {
   const box = $("#qaPreview"); if (!box) return;
   const q = qaState();
-  const pick = q.plus ? ["inc_other", "tennis", "people", "eatout", "fun", "other"] : ["tennis", "eatout", "groceries", "fuel", "sport", "fun", "car", "home", "health", "clothes", "gifts", "people", "bills", "other"];
+  const own = Object.keys(S.customCats).filter(k => !!CATS[k]?.income === q.plus);
+  const pick = q.plus ? ["inc_gift", "inc_other", "inc_salary", "inc_invoice", ...own] : ["tennis", "eatout", "groceries", "fuel", "sport", "fun", "car", "home", "health", "clothes", "gifts", "people", "bills", ...own, "other"];
   if (!pick.includes(q.cat)) pick.unshift(q.cat);
+  document.querySelectorAll("#qaKind button").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.qakind === "in") === q.plus)));
+  const h = $("#sheet h3"); if (h) h.textContent = q.plus ? "Dodaj wpływ" : "Dodaj wydatek";
   box.innerHTML = `
     <div class="qa-amt num ${q.plus ? "plus" : ""}">${q.amount ? (q.plus ? "+" : "−") + money(q.amount, q.amount % 1 !== 0) : "— zł"}</div>
     <div class="qa-desc">${CATS[q.cat].icon} ${esc(q.desc || CATS[q.cat].name)} · ${dayLabel(q.date)}${q.cash ? " · 💵 gotówka" : ""}</div>
-    <div class="chips-wrap">${pick.map(c => `<button class="choice" data-qacat="${c}" aria-pressed="${q.cat === c}">${CATS[c].icon} ${CATS[c].name}</button>`).join("")}</div>
+    <div class="chips-wrap">${pick.map(c => `<button class="choice" data-qacat="${c}" aria-pressed="${q.cat === c}">${CATS[c].icon} ${esc(CATS[c].name)}</button>`).join("")}<button class="choice" data-newcat="qa">＋ Własna</button></div>
     <div class="qa-row"><input class="inp" type="date" id="qaDate" value="${q.date}">
-      ${q.plus ? "" : `<label class="check" style="padding:8px 10px"><input type="checkbox" id="qaCash" ${q.cash ? "checked" : ""}> Gotówką</label>`}</div>
+      <label class="check" style="padding:8px 10px"><input type="checkbox" id="qaCash" ${q.cash ? "checked" : ""}> ${q.plus ? "Do ręki (gotówka)" : "Gotówką"}</label></div>
     <button class="btn" data-act="qaGo" ${q.amount ? "" : "disabled style=\"opacity:.45\""}>Dodaj${q.amount ? " " + money(q.amount, q.amount % 1 !== 0) : ""}</button>
-    <div class="qa-hint">${q.cash ? "Gotówka z bankomatu jest już policzona, więc tę kwotę przesunę z „Gotówki” do kategorii " + CATS[q.cat].name + "." : "Wpływ: zacznij od „+” albo napisz „oddał”, „zwrot od…”."} Rozumiem też: wczoraj, w sobotę, 14.12.</div>`;
+    <div class="qa-hint">${q.plus ? "Wpływ doliczę do „Wpływy” na przeglądzie. Np. „200 od mamy w prezencie” albo „150 za OLX”." : q.cash ? "Gotówka z bankomatu jest już policzona, więc tę kwotę przesunę z „Gotówki” do kategorii " + esc(CATS[q.cat].name) + "." : "Wpływ: przełącz na górze albo zacznij od „+”."} Rozumiem też: wczoraj, w sobotę, 14.12.</div>`;
 }
 function addManual() {
   const q = qaState();
   if (!q.amount) { toast("Wpisz kwotę, np. tenis 500"); return; }
   const id = "m" + Date.now().toString(36);
-  S.txns[id] = { id, src: "manual", created: Date.now(), date: q.date, bookDate: q.date, contractor: q.desc || CATS[q.cat].name, rawContractor: q.desc || CATS[q.cat].name, title: QA.text.trim(), cpAccount: "", details: "RĘCZNIE", txnNo: "", amount: q.plus ? q.amount : -q.amount, currency: "PLN", account: q.cash ? "Gotówka" : "Wpisane ręcznie", balance: "", pending: false, cash: q.cash };
+  S.txns[id] = { id, src: "manual", created: Date.now(), date: q.date, bookDate: q.date, contractor: q.desc || CATS[q.cat].name, rawContractor: q.desc || CATS[q.cat].name, title: QA.text.trim(), cpAccount: "", details: "RĘCZNIE", txnNo: "", amount: q.plus ? q.amount : -q.amount, currency: "PLN", account: q.cash ? "Gotówka" : "Wpisane ręcznie", balance: "", pending: false, cash: q.cash && !q.plus };
   S.txCat[id] = q.cat;
   if (q.date < S.startDate) toast("Uwaga: data przed początkiem liczenia (" + S.startDate + ")");
   save(); buzz();
   render._dirty = true; closeSheet();
-  toast(`Dodane: ${CATS[q.cat].icon} ${q.desc || CATS[q.cat].name} ${money(q.amount, q.amount % 1 !== 0)}`, () => { delete S.txns[id]; delete S.txCat[id]; save(); render(); });
+  toast(`Dodane: ${CATS[q.cat].icon} ${q.desc || CATS[q.cat].name} ${q.plus ? "+" : ""}${money(q.amount, q.amount % 1 !== 0)}`, () => { delete S.txns[id]; delete S.txCat[id]; save(); render(); });
 }
 
 function openSheet(title, sub, body) {
@@ -994,7 +993,7 @@ function applyBack() {
   else if (ui.view !== "overview") { ui.view = "overview"; render(); scrollTo(0, 0); }
 }
 addEventListener("popstate", applyBack);
-addEventListener("keydown", e => { if (e.key === "Escape") popLayer(); else if (e.key === "Enter" && e.target.id === "qaText") { e.preventDefault(); addManual(); } });
+addEventListener("keydown", e => { if (e.key === "Escape") popLayer(); else if (e.key === "Enter" && e.target.id === "qaText") { e.preventDefault(); addManual(); } else if (e.key === "Enter" && e.target.id === "ncName") { e.preventDefault(); saveNewCat(); } });
 function goView(v) {
   if (v === ui.view && !ui.catDetail) return;
   if (v === "overview") { popLayer(); return; }
@@ -1031,8 +1030,12 @@ document.addEventListener("click", e => {
     if (el.dataset.armed) { const keep = S.txns[d.id], cat = S.txCat[d.id]; delete S.txns[d.id]; delete S.txCat[d.id]; save(); render._dirty = true; closeSheet(); toast("Wpis usunięty", () => { S.txns[d.id] = keep; if (cat) S.txCat[d.id] = cat; save(); render(); }); }
     else { el.dataset.armed = "1"; el.textContent = "Na pewno? Stuknij jeszcze raz"; setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = "Usuń ten wpis"; } }, 4000); }
   }
-  else if (d.bank) bankConnect(d.bank);
-  else if (d.act === "bankSync") { el.textContent = "Pobieram…"; bankPull(true); }
+  else if (d.qakind) { QA.kind = d.qakind; QA.catManual = null; QA.cashManual = null; updateQa(); }
+  else if (d.newcat) openNewCat({ from: d.newcat, id: d.id });
+  else if (d.nckind !== undefined) { NC.income = d.nckind === "1"; el.parentNode.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === el))); $("#ncName").placeholder = NC.income ? "np. Sprzedaż na OLX" : "np. Pies, Dziecko, Kursy"; }
+  else if (d.ncicon) { NC.icon = d.ncicon; document.querySelectorAll("#ncIcons button").forEach(b => b.setAttribute("aria-pressed", String(b === el))); }
+  else if (d.act === "ncSave") saveNewCat();
+  else if (d.catdel) deleteCustomCat(d.catdel);
   else if (d.view) goView(d.view);
   else if (d.go) goView(d.go);
   else if (d.cat) { if (!ui.catDetail) pushLayer("detail"); ui.catDetail = d.cat; render(); scrollTo(0, 0); }
@@ -1093,7 +1096,6 @@ document.addEventListener("input", e => {
   if (e.target.id === "qaText") { QA.text = e.target.value; updateQa(); return; }
   if (e.target.id === "noteText") {
     const v = e.target.value.trim(); S.notes ||= {}; S.splits ||= {}; S.merchantName ||= {};
-S.bank = Object.assign({ url: "https://finanse-bank.wardasiu.workers.dev", token: "", lastPull: 0, status: null }, S.bank);
     if (v) S.notes[e.target.dataset.id] = v; else delete S.notes[e.target.dataset.id];
     save(); render._dirty = true; return;
   }
@@ -1112,7 +1114,6 @@ document.addEventListener("change", e => {
   if (e.target.id === "mAmt" && raw) { const v = Math.abs(parseFloat(String(e.target.value).replace(",", "."))); if (v > 0) { raw.amount = raw.amount > 0 ? v : -v; save(); render._dirty = true; toast("Kwota zmieniona"); } return; }
   if (e.target.id === "mDate" && raw && e.target.value) { raw.date = raw.bookDate = e.target.value; save(); render._dirty = true; toast("Data zmieniona"); return; }
   if (e.target.id === "mCash" && raw) { raw.cash = e.target.checked; raw.account = raw.cash ? "Gotówka" : "Wpisane ręcznie"; save(); render._dirty = true; return; }
-  if (e.target.id === "bankToken") { S.bank.token = e.target.value.trim(); if (!S.bank.token) S.bank.status = null; save(); render(); bankPull(false); return; }
   const tk = { tRate: "rate", tSummer: "summer", tMs: "ms" }[e.target.id];
   if (tk && e.target.value !== "" && +e.target.value >= 0) { S.tennis[tk] = +e.target.value; save(); toast("Zapisane"); }
   if (e.target.id === "startDate" && e.target.value) { S.startDate = e.target.value; save(); render(); toast("Zakres zmieniony"); }
@@ -1135,11 +1136,11 @@ $("#backupFile").addEventListener("change", async e => {
 function restoreFrom(txt) {
   const o = JSON.parse(txt);
   if (!o || typeof o.txns !== "object") throw new Error("bad");
-  S = Object.assign(structuredClone(DEFAULT_STATE), o); save(); render._init = false; render(); toast("Przywrócono kopię");
+  S = Object.assign(structuredClone(DEFAULT_STATE), o); delete S.bank; S.customCats ||= {}; applyCustomCats(); save(); render._init = false; render(); toast("Przywrócono kopię");
 }
 
 /* API do testów i przyszłej automatyzacji */
-window.FH = { importText: txt => { const r = importParsed(parseING(txt)); render._init = false; render(); return r; }, state: () => S, enriched: () => ENRICHED , importBank: d => { importBank(d); render(); }, render: () => render() };
+window.FH = { importText: txt => { const r = importParsed(parseING(txt)); render._init = false; render(); return r; }, state: () => S, enriched: () => ENRICHED, render: () => render() };
 
 /* ============================================================
    Aplikacja na telefonie: instalacja, offline, „Udostępnij”
@@ -1173,6 +1174,4 @@ if ("serviceWorker" in navigator && location.protocol === "https:" || location.h
 
 render();
 importShared();
-// przy otwarciu i po powrocie do aplikacji: zaciągnij nowe transakcje z serwera
-bankPull(false);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - S.bank.lastPull > 15 * 60e3) bankPull(false); });
+
