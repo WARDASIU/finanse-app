@@ -711,6 +711,7 @@ function welcome() {
       <li><b>Pobierz</b> → format <b>CSV</b></li>
       <li>Wybierz tutaj pobrany plik (możesz kilka naraz: osobiste i firmowe) albo w Plikach stuknij <b>Udostępnij → Finanse</b></li>
     </ol>
+    <p class="note" style="margin:12px 0 0">Możesz też zacząć bez pliku: wpisuj wydatki przyciskiem <b>+</b>. Automatyczne pobieranie z banku jest opcjonalne (zakładka Dane).</p>
   </div>`;
 }
 
@@ -995,15 +996,18 @@ function bankCard() {
   const conn = type => conns.find(c => c.type === type);
   const row = (type, label) => { const c = conn(type); return `<div class="field"><span>${label}<br><span class="mini-sub">${c ? `połączone, zgoda do ${new Date(c.validUntil).toLocaleDateString("pl-PL")}` : "niepołączone"}</span></span>
       <button class="choice" data-bank="${type}">${c ? "Odnów" : "Połącz"}</button></div>`; };
-  return `<div class="card">
-    <h2>🏦 Automatycznie z banku</h2>
+  const on = !!S.bank.token;
+  return `<details class="card" ${on ? "open" : ""}>
+    <summary style="cursor:pointer;list-style:none"><h2 style="display:inline">🏦 Automatycznie z banku</h2> <span class="tag">${on ? (conns.length ? "włączone" : "w konfiguracji") : "opcjonalne"}</span>
+      ${on ? "" : '<p class="note" style="margin:6px 0 0">Nie musisz tego włączać: aplikacja działa w pełni na plikach CSV z ING i wpisach z przycisku +. Połączenie z bankiem tylko oszczędza Ci pobierania plików. Stuknij, żeby skonfigurować.</p>'}</summary>
+    <div style="height:8px"></div>
     <div class="field"><span>Hasło synchronizacji</span><input type="password" id="bankToken" autocomplete="off" value="${esc(S.bank.token)}" placeholder="wpisz" style="width:150px;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text)"></div>
     ${S.bank.token ? `${st && !st.configured ? '<p class="note">Serwer czeka jeszcze na klucz Enable Banking.</p>' : ""}
     ${row("personal", "ING osobiste")}
     ${row("business", "ING firmowe")}
     <p class="note" style="margin:8px 0">Serwer pobiera transakcje 3 razy dziennie, a aplikacja zaciąga je przy każdym otwarciu. Ostatnio z banku: ${fmtD(st?.lastSync)}.${st?.lastError ? " Ostatni błąd: " + esc(st.lastError) : ""}</p>
-    <button class="btn" data-act="bankSync">Pobierz z banku teraz</button>` : '<p class="note" style="margin:6px 0 0">Wpisz hasło, które ustawiłeś na serwerze.</p>'}
-  </div>`;
+    <button class="btn" data-act="bankSync">Pobierz z banku teraz</button>` : '<p class="note" style="margin:6px 0 0">Wpisz hasło, które ustawiłeś na serwerze. Żeby wyłączyć, wyczyść to pole.</p>'}
+  </details>`;
 }
 
 function settingsView() {
@@ -1012,12 +1016,12 @@ function settingsView() {
   const ld = Object.values(S.txns).reduce((m, t) => t.date > m ? t.date : m, "");
   return `<div style="height:16px"></div>
   ${installCard()}
-  ${bankCard()}
   <div class="card">
     <h2>Import z ING</h2>
     <p class="note" style="margin:0 0 12px">${n ? `W telefonie: <b>${n}</b> transakcji, najnowsza z ${ld}.` : "Brak danych."} Kolejne pliki możesz wczytywać spokojnie: duplikaty są pomijane, a transakcje „oczekujące” zastępowane zaksięgowanymi.</p>
     <button class="btn" data-act="import">Wczytaj plik CSV z ING</button>
   </div>
+  ${bankCard()}
   <div class="card">
     <h2>Ustawienia</h2>
     <div class="field"><span>Licz wydatki od</span><input type="date" id="startDate" value="${S.startDate}"></div>
@@ -1034,7 +1038,7 @@ function settingsView() {
     <button class="btn ghost" data-act="restore">Przywróć z kopii</button>
     <button class="btn ghost" data-act="wipe" style="color:#d33">Usuń wszystkie dane z telefonu</button>
   </div>
-  <p class="note" style="text-align:center;margin:12px 0 20px">Prototyp · dane są tylko w pamięci tej przeglądarki, nic nie jest wysyłane.</p>`;
+  <p class="note" style="text-align:center;margin:12px 0 20px">Dane są w pamięci tego telefonu. ${S.bank.token ? "Transakcje z banku przychodzą z Twojego prywatnego serwera." : "Bez połączenia z bankiem nic nie jest nigdzie wysyłane."}</p>`;
 }
 
 /* ============================================================
@@ -1334,7 +1338,7 @@ document.addEventListener("change", e => {
   if (e.target.id === "mAmt" && raw) { const v = Math.abs(parseFloat(String(e.target.value).replace(",", "."))); if (v > 0) { raw.amount = raw.amount > 0 ? v : -v; save(); render._dirty = true; toast("Kwota zmieniona"); } return; }
   if (e.target.id === "mDate" && raw && e.target.value) { raw.date = raw.bookDate = e.target.value; save(); render._dirty = true; toast("Data zmieniona"); return; }
   if (e.target.id === "mCash" && raw) { raw.cash = e.target.checked; raw.account = raw.cash ? "Gotówka" : "Wpisane ręcznie"; save(); render._dirty = true; return; }
-  if (e.target.id === "bankToken") { S.bank.token = e.target.value.trim(); save(); render(); bankPull(false); return; }
+  if (e.target.id === "bankToken") { S.bank.token = e.target.value.trim(); if (!S.bank.token) S.bank.status = null; save(); render(); bankPull(false); return; }
   const tk = { tRate: "rate", tSummer: "summer", tMs: "ms" }[e.target.id];
   if (tk && e.target.value !== "" && +e.target.value >= 0) { S.tennis[tk] = +e.target.value; save(); toast("Zapisane"); }
   if (e.target.id === "startDate" && e.target.value) { S.startDate = e.target.value; save(); render(); toast("Zakres zmieniony"); }
