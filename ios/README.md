@@ -10,7 +10,7 @@ Aplikacja iOS (16+) z tym samym kodem co PWA: Xcode pakuje `index.html` i `app.j
 
 **Mac:** otwórz `ios/Finanse.xcodeproj` (Xcode 16+), w *Signing & Capabilities* wybierz swój zespół (Apple ID), podłącz iPhone'a i naciśnij ▶.
 
-**Bez Maca:** GitHub → *Actions* → *iOS* → ostatni przebieg → pobierz `Finanse-ipa`, rozpakuj i wgraj `Finanse.ipa` programem, który podpisze ją Twoim Apple ID (np. Sideloadly).
+**Bez Maca:** GitHub → *Actions* → *iOS* → ostatni przebieg → pobierz jeden z plików `Finanse-ipa-…`, rozpakuj i wgraj `Finanse.ipa` programem, który podpisze ją Twoim Apple ID (np. Sideloadly).
 
 Przy darmowym Apple ID aplikacja działa 7 dni, potem trzeba ją wgrać ponownie (na wierzch, bez usuwania, żeby zostały dane). Konto Apple Developer (płatne) wydłuża to do roku i daje TestFlight oraz App Store.
 

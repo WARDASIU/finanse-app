@@ -9,9 +9,13 @@ permissions:
   contents: read
 
 jobs:
-  # jedno zadanie, bo na darmowe Maki w GitHubie bywa kolejka
+  # dwa rodzaje Maców, bo na jeden bywa w GitHubie kolejka; każdy robi całość
   build:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
       run:
@@ -29,7 +33,7 @@ jobs:
           zip -qry Finanse.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Finanse-ipa
+          name: Finanse-ipa-${{ matrix.os }}
           path: ios/Finanse.ipa
       - name: Testy w symulatorze
         run: |
@@ -51,5 +55,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: zrzuty
+          name: zrzuty-${{ matrix.os }}
           path: ios/zrzuty
