@@ -21,7 +21,7 @@
 @font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 100 800; font-display: swap; src: url("fonts/jetbrains-mono-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 /* Książeczka: papier z siatką zabezpieczającą, okładka z denimu, atrament, miedziana pieczątka (nitka) */
-:root {
+:root, [data-theme="denim"] {
   color-scheme: light;
   --ground: #E0E7EF;
   --paper: #EDF1F6;
@@ -45,7 +45,7 @@
   --sans: "Archivo", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root, [data-theme="denim"] {
     color-scheme: dark;
     --ground: #0B121D;
     --paper: #121C2B;
@@ -447,6 +447,19 @@ main.wrap { padding-bottom: 120px; }
 .spark { width: 100%; height: 70px; } .spark polyline { fill: none; stroke: var(--good); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .payrow { text-align: left; gap: 12px; } .payrow > svg.i { width: 18px; height: 18px; color: var(--ink-3); }
 .btn.ghost[style*="--red"] { background: var(--paper); border: 1px solid var(--line-soft); }
+
+/* palety do wyboru w Wygląd i pulpity */
+[data-theme="las"] { --ground: #E4EBE3; --paper: #F0F5EF; --shell: #1C3B2C; --shell-2: #2B5140; --shell-ink: #EAF4ED; --shell-ink-2: #B4CFBF; --ink: #16231B; --ink-2: #445549; --ink-3: #4A5A50; --line: #AEC2B3; --line-soft: #C5D4C8; --guill: #92AD9C; --tint: #CCDDD0; --stamp: #8A4510; --red: #B3261E; --good: #1C5A3C; --warn: #7A5200; --focus: #8A4510; }
+@media (prefers-color-scheme: dark) { [data-theme="las"] { --ground: #0B1510; --paper: #12211A; --shell: #162E23; --shell-2: #20412F; --shell-ink: #E5F1E9; --shell-ink-2: #A7C8B5; --ink: #E5F1E9; --ink-2: #B1C6B9; --ink-3: #95AC9E; --line: #274235; --line-soft: #1D3228; --guill: #32573F; --tint: #1B3226; --stamp: #F0A96A; --red: #FF8A80; --good: #86D3A2; --warn: #F3C969; --focus: #F0A96A; } }
+[data-theme="sliwka"] { --ground: #EDE6EE; --paper: #F6F1F7; --shell: #43234A; --shell-2: #5B3463; --shell-ink: #F6ECF8; --shell-ink-2: #D5BCDA; --ink: #281A2B; --ink-2: #5A4A5E; --ink-3: #605064; --line: #C6B3CA; --line-soft: #D8CADB; --guill: #B498BA; --tint: #E0D0E3; --stamp: #8C4A00; --red: #A8221A; --good: #6B2C78; --warn: #7A5200; --focus: #8C4A00; }
+@media (prefers-color-scheme: dark) { [data-theme="sliwka"] { --ground: #150D18; --paper: #211626; --shell: #321C39; --shell-2: #45284E; --shell-ink: #F3E8F5; --shell-ink-2: #CDB2D3; --ink: #F3E8F5; --ink-2: #C9B7CE; --ink-3: #AE9AB4; --line: #432E4A; --line-soft: #32213A; --guill: #5B3D65; --tint: #35213D; --stamp: #F2B263; --red: #FF8A80; --good: #DDA2EA; --warn: #F3C969; --focus: #F2B263; } }
+[data-theme="grafit"] { --ground: #E7E8E6; --paper: #F3F4F2; --shell: #26292B; --shell-2: #3B4043; --shell-ink: #F1F2EF; --shell-ink-2: #C3C7C3; --ink: #1C1E1F; --ink-2: #4B5052; --ink-3: #535859; --line: #B9BDB9; --line-soft: #CDD0CC; --guill: #A2A8A2; --tint: #D7DAD4; --stamp: #8F4210; --red: #B3261E; --good: #46610A; --warn: #7A5200; --focus: #46610A; }
+@media (prefers-color-scheme: dark) { [data-theme="grafit"] { --ground: #101112; --paper: #1A1C1D; --shell: #202325; --shell-2: #303437; --shell-ink: #F0F2EC; --shell-ink-2: #B9BEB6; --ink: #F0F2EC; --ink-2: #BEC3BB; --ink-3: #A0A69E; --line: #35393B; --line-soft: #272A2C; --guill: #474D49; --tint: #2A2E2F; --stamp: #F2A264; --red: #FF8A80; --good: #C5E063; --warn: #F3C969; --focus: #C5E063; } }
+.themes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.theme { border: 2px solid var(--line-soft); border-radius: 12px; padding: 0 0 8px; overflow: hidden; background: var(--paper); color: var(--ink); font: 600 14px/18px var(--sans); cursor: pointer; }
+.theme[aria-pressed="true"] { border-color: var(--stamp); }
+.tp { display: grid; gap: 8px; padding: 0 0 10px; margin-bottom: 8px; background: var(--ground); } .tp i { height: 18px; background: var(--shell); } .tp b { font: 700 18px/20px var(--mono); padding: 0 10px; text-align: left; } .tp em { height: 8px; margin: 0 34% 0 10px; border-radius: 4px; background: var(--good); box-shadow: 0 0; }
+.bdrow.edit { grid-template-columns: minmax(0, 1fr) auto 44px; } .bdrow.edit .bdname { cursor: default; } .stepb.txt { font: 600 13px/18px var(--sans); padding: 0 12px; } .bdrow.edit .stepb { height: 44px; } .stepb svg.i { width: 18px; height: 18px; }
 
 /* iPhone (Safari i ikona na ekranie początkowym) */
 @supports (-webkit-touch-callout: none) {

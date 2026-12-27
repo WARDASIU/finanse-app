@@ -17,7 +17,7 @@ const r10 = v => Math.round(v / 10) * 10, cap1 = s => s.replace(/^./, c => c.toU
 const calMonth = () => monthKey(isoDay(new Date())); // miesiąc z kalendarza, nie z ostatniego wpisu: 1. dnia licznik ma pokazać 0
 const budNow = () => S.bud && S.bud.start > calMonth() ? S.bud.start : calMonth();
 const budMonth = () => ui.bm || budNow();
-const rareIn = env => "rare" in env ? RARE.concat(Object.keys(CATS).filter(c => CATS[c].custom && !CATS[c].income)).filter(c => !(c in env)) : [];
+const rareIn = env => "rare" in env ? RARE.filter(hasCat).concat(Object.keys(CATS).filter(c => CATS[c].custom && !CATS[c].income)).filter(c => !(c in env)) : [];
 const envKey = (env, c) => c in env ? c : rareIn(env).includes(c) ? "rare" : c;
 const budList = mo => ENRICHED.filter(t => t.currency === "PLN" && monthKey(t.date) === mo && isSpend(t) && !TAX.test(t.mkey));
 function budState(mo = budMonth()) {
@@ -65,7 +65,7 @@ function budgetDesk() {
     <div class="incline"><span>Budżet <b>${money(b.total)}</b></span>${b.bills >= 1 && !closed ? `<span>Czeka na rachunki <b>${money(b.bills)}</b></span>` : ""}</div>
     ${soon ? `<p class="tiptext dim" style="margin:10px 0 0">Budżet rusza ${shortDate(b.mo + "-01")}. Do tego czasu wydatki się tu nie liczą.</p>` : b.cal && !b.spent ? '<p class="tiptext dim" style="margin:10px 0 0">Nowy miesiąc, licznik od zera.</p>' : ""}</section>
   ${NATIVE?.setBudget && S.ui.alert && S.ui.push && !NATIVE.canNotify() ? `<div class="card"><h2>Alert na telefonie</h2><p class="tiptext">Dam znać o przekroczeniu także przy zamkniętej aplikacji. Android musi na to pozwolić.</p><button class="btn" data-remind="ask">Zezwól na powiadomienia</button><button class="btn ghost" data-p="uipush">Nie potrzebuję</button></div>` : ""}
-  <section class="sec"><div class="sec-h"><h2>Kategorie</h2><button class="link" data-p="budedit">Zmień kwoty</button></div>
+  <section class="sec"><div class="sec-h"><h2>Kategorie</h2><button class="link" data-p="budedit">Zmień kategorie i kwoty</button></div>
     ${b.rows.map(envRow).join("") || '<p class="tiptext dim">Nie ma jeszcze żadnej kategorii.</p>'}
     ${b.out.length ? `<h4 class="sh">Poza budżetem</h4>${b.out.map(x => `<button class="payrow" data-tipcat="${x.c}" data-bmo="${b.mo}"><span>${esc(planName(x.c))}</span><span class="num">${money(x.spent)}</span></button>`).join("")}<p class="mini-sub">Te kategorie nie mają swojej kwoty, więc schodzą z luzu.</p>` : ""}
     <table class="tbl sumtbl"><thead><tr><th></th><th>wydane</th><th>budżet</th><th>zostało</th></tr></thead><tbody>${tr("Kategorie", b.envSum, b.lim, b.lim - b.envSum)}${tr(b.out.length ? "Luz i reszta" : "Luz", b.outSum, b.slack, b.slack - b.outSum)}${tr("Razem", b.spent, b.total, b.left, "total")}</tbody></table>
@@ -167,17 +167,30 @@ function budEditView() {
   const d = ui.bd ||= tplDraft(S.bud ? "edit" : "goal"), f = (k, n, sub) => `<div class="field"><span>${n}${sub ? `<span class="mini-sub" style="display:block">${sub}</span>` : ""}</span><input class="inp" data-bd="${k}" type="number" inputmode="numeric" min="0" value="${Math.round(d[k]) || ""}" placeholder="0" aria-label="${n}" style="width:110px"></div>`;
   const cs = Object.keys(d.env).filter(c => c === "rare" || CATS[c]).sort((a, b) => d.env[b] - d.env[a]), add = ["rare", ...SPEND_CATS].filter(c => !(c in d.env) && c !== "unknown" && !("rare" in d.env && RARE.includes(c) && !d.base[c])), step = v => v >= 400 ? 50 : 10;
   const row = c => `<div class="bdrow"><button class="bdname" data-p="env" data-a="draft" data-v="${c}">${planIco(c)}<span>${esc(planName(c))}<small id="bdS-${c}">${bdSub(d, c)}</small></span>${svg("chevR")}</button><button class="stepb" data-p="bdstep" data-v="${c}" data-a="-${step(d.env[c])}" aria-label="Mniej: ${esc(planName(c))}">−</button><input class="inp" id="bd-${c}" data-bdc="${c}" aria-label="${esc(planName(c))}, kwota" type="number" inputmode="numeric" min="0" value="${Math.round(d.env[c])}"><button class="stepb" data-p="bdstep" data-v="${c}" data-a="${step(d.env[c])}" aria-label="Więcej: ${esc(planName(c))}">+</button></div>`;
+  const erow = c => `<div class="bdrow edit"><span class="bdname">${planIco(c)}<span>${esc(planName(c))}<small>${money(d.env[c])}</small></span></span><button class="stepb txt" data-p="bdswap" data-v="${c}" aria-label="Podmień: ${esc(planName(c))}">Podmień</button><button class="stepb" data-p="bddel" data-v="${c}" aria-label="Usuń z budżetu: ${esc(planName(c))}">${svg("trash")}</button></div>`;
   const groups = BDG.map((_, g) => [g, cs.filter(c => bdGroup(c) === g)]).filter(x => x[1].length);
   return `${backBtn()}<div class="card simtop" id="bdOut" aria-live="polite">${bdOut(d)}</div>
   <div id="bdFix" aria-live="polite">${bdFix(d)}</div>
   <div class="card"><h2>Zacznij od gotowego</h2><button class="btn" data-p="tpl" data-v="mine">Ułóż za mnie</button><div class="chips-wrap" style="margin:10px 0 0"><button class="choice" data-p="tpl" data-v="goal">${svg("flag")}Pod mój cel</button><button class="choice" data-p="tpl" data-v="usual">${svg("chart")}Jak zwykle</button><button class="choice" data-p="tpl" data-v="empty">Od zera</button></div><p class="mini-sub" style="margin-top:8px">Nic się nie zmieni, dopóki nie zapiszesz.</p></div>
   ${payCard(d)}
   <div class="card"><h2>Zanim zaczniesz wydawać</h2>${f("save", "Oszczędności", quitInfo() ? `w tym ok. ${money(quitInfo().day * 30)} z papierosów` : "odkładasz zaraz po wypłacie")}${f("buffer", "Awaryjne", "na nagłe sprawy, ani wydatki, ani oszczędności")}${f("reserve", "Opłaty raz w roku", "ubezpieczenia, planowane zakupy")}${f("slack", "Luz", "drobiazgi bez kategorii")}</div>
-  <div class="card"><h2>Kategorie</h2><p class="mini-sub">Stuknij nazwę, żeby zobaczyć, skąd kwota i jak było wcześniej.</p>${groups.map(([g, l]) => `<h4 class="sh" id="bdG${g}">${bdHead(d, g)}</h4>${l.map(row).join("")}`).join("")}
+  <div class="card"><h2>Kategorie</h2><div class="seg" style="margin:0 0 10px"><button data-p="bdmode" data-v="" aria-pressed="${!ui.bdedit}">Kwoty</button><button data-p="bdmode" data-v="1" aria-pressed="${!!ui.bdedit}">Podmień i usuń</button></div><p class="mini-sub">${ui.bdedit ? "Podmiana przenosi kwotę na inną kategorię. Usunięcie dotyczy tylko budżetu, wpisy zostają." : "Stuknij nazwę, żeby zobaczyć, skąd kwota i jak było wcześniej."}</p>${groups.map(([g, l]) => `<h4 class="sh" id="bdG${g}">${bdHead(d, g)}</h4>${l.map(ui.bdedit ? erow : row).join("")}`).join("")}
     <table class="tbl sumtbl"><tbody><tr class="total"><th scope="row">Suma kategorii</th><td id="bdSum">${money(bdSum(d))}</td></tr></tbody></table>
-    ${add.length ? `<details class="adds"><summary>${svg("plus")}Dodaj kategorię</summary><div class="chips-wrap">${add.map(c => `<button class="choice" data-p="bdadd" data-v="${c}">${svg(c === "rare" ? "tag" : CATS[c].icon)}${esc(planName(c))}</button>`).join("")}</div></details>` : ""}<p class="mini-sub" style="margin-top:8px">Puste pole usuwa kategorię z budżetu.</p></div>
+    <details class="adds" ${ui.bdedit ? "open" : ""}><summary>${svg("plus")}Dodaj kategorię</summary><div class="chips-wrap">${add.map(c => `<button class="choice" data-p="bdadd" data-v="${c}">${svg(c === "rare" ? "tag" : CATS[c].icon)}${esc(planName(c))}</button>`).join("")}<button class="choice" data-newcat="bd">${svg("plus")}Nowa własna</button></div></details></div>
   <div class="field"><span>Obowiązuje od</span><select class="inp" id="bdFrom" style="width:55%">${[...new Set([d.from, calMonth(), Fin.shiftMonth(calMonth(), 1), Fin.shiftMonth(calMonth(), 2)])].sort().map(m => `<option value="${m}" ${m === d.from ? "selected" : ""}>${mName(m)}</option>`).join("")}</select></div>
   <button class="btn" data-p="budsave" style="margin:8px 0 16px">Zapisz budżet</button>${S.bud ? `<button class="btn ghost" data-p="buddel" style="color:var(--red);margin-bottom:16px">Usuń budżet</button>` : ""}`;
+}
+// wstawia kategorię do kalkulatora; z from podmienia: kwota i miejsce przechodzą na nową
+function bdPut(c, from) {
+  const e = ui.bd.env; if (c in e) return;
+  if (from && from in e) { ui.bd.env = Object.fromEntries(Object.entries(e).map(([k, v]) => [k === from ? c : k, v])); if (ui.bd.cut) delete ui.bd.cut[from]; }
+  else { e[c] = 0; e[c] = suggest(c, e).v; }
+}
+function openSwap(c) {
+  const env = ui.bd.env, l = ["rare", ...SPEND_CATS].filter(k => !(k in env) && k !== "unknown");
+  openSheet(`Podmień: ${esc(planName(c))}`, `${money(env[c])} miesięcznie przejdzie na wybraną kategorię`, `
+    <div class="chips-wrap">${l.map(k => `<button class="choice" data-p="bdswapdo" data-v="${k}" data-a="${c}">${svg(k === "rare" ? "tag" : CATS[k].icon)}${esc(planName(k))}</button>`).join("")}<button class="choice" data-newcat="bd" data-id="${c}">${svg("plus")}Nowa własna</button></div>
+    <p class="tiptext dim">Zmienia się tylko budżet. Wydatki z „${esc(planName(c))}” dalej będą miały swoją kategorię, ale bez kwoty w budżecie zejdą z luzu.</p>`);
 }
 // liczby startowe dla „Mój miesiąc”; po wstawieniu każdą zmienia się w kategorii
 const TPL = { court: 10, courtP: 85, coach: 2, coachP: 150, go: 12, goKm: 45, far: 4, farKm: 95, use: 9, price: 6.5 };
@@ -238,10 +251,13 @@ Object.assign(ACT, {
     const t = S.tpl; if (!(t.use > 0 && t.use < 50) || !(t.price > 0 && t.price < 50)) { toast("Podaj spalanie i cenę litra"); return; }
     const mine = ["Kort", "Trening z trenerem", "Dojazd na tenis", "Dalsza trasa"], keep = c => (S.needs[c] || []).filter(x => !mine.includes(x.n)), put = (c, l) => { S.needs[c] = [...keep(c), ...l.filter(x => x.k > 0 && (x.km || x.price) > 0)]; if (!S.needs[c].length) delete S.needs[c]; };
     S.car = { use: t.use, price: t.price }; put("tennis", [{ n: mine[0], k: t.court, per: "m", price: t.courtP }, { n: mine[1], k: t.coach, per: "m", price: t.coachP }]); put("fuel", [{ n: mine[2], k: t.go, per: "m", km: t.goKm * 2 }, { n: mine[3], k: t.far, per: "m", km: t.farKm * 2 }]);
+    for (const c of ["tennis", "fuel"]) if (!hasCat(c)) delete S.needs[c];
     save(); const from = ui.bd?.from; ui.bd = tplDraft("needs"); if (from) ui.bd.from = from; if (ui.page === "budedit") { closeSheet(); render(); scrollTo(0, 0); } else openPage("budedit"); toast("Szablon wstawiony, sprawdź kwoty");
   },
   bdstep: d => { const e = ui.bd.env; e[d.v] = Math.max(0, Math.round(e[d.v] + +d.a)); delete ui.bd.cut?.[d.v]; $("#bd-" + d.v).value = e[d.v]; bdPaint(d.v); },
-  bdadd: d => { const c = d.v; ui.bd.env[c] = 0; ui.bd.env[c] = suggest(c, ui.bd.env).v; render(true); toast(`Dodane: ${planName(c)}`); }, bddel: d => { delete ui.bd.env[d.v]; if (ui.page === "env") popLayer(); else render(true); },
+  bdadd: d => { const c = d.v; ui.bd.env[c] = 0; ui.bd.env[c] = suggest(c, ui.bd.env).v; render(true); toast(`Dodane: ${planName(c)}`); }, bddel: d => { const was = { ...ui.bd.env }; delete ui.bd.env[d.v]; if (ui.page === "env") popLayer(); else render(true); toast(`Poza budżetem: ${planName(d.v)}`, () => { if (!ui.bd) return; ui.bd.env = was; render(true); }); },
+  bdmode: d => { ui.bdedit = !!d.v; const y = scrollY; render(true); scrollTo(0, y); }, bdswap: d => openSwap(d.v),
+  bdswapdo: d => { bdPut(d.v, d.a); render._dirty = true; closeSheet(); toast(`${planName(d.a)} → ${planName(d.v)}`); },
   bdless: () => { const f = bdFree(ui.bd), was = ui.bd.save; ui.bd.save = Math.max(0, ui.bd.save + f); render(true); toast(`Oszczędności: ${money(was)} → ${money(ui.bd.save)}`); },
   bdfit: () => {
     const d = ui.bd, f = bdFree(d); if (f >= 0) { toast("Już się mieści"); return; }

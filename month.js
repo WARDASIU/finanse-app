@@ -44,6 +44,7 @@ function mineNeeds() {
   S.car = { use: t.use, price: t.price };
   S.needs = { ...S.needs, tennis: [{ n: "Kort", k: TPL.court, per: "m", price: t.courtP }, { n: "Trening z trenerem", k: TPL.coach, per: "m", price: t.coachP }],
     fuel: [{ n: "Dojazd na kort", k: TPL.court, per: "m", km: t.goKm * 2 }, { n: "Dojazd na trening", k: TPL.coach, per: "m", km: t.goKm * 2 }, { n: "Wyjazd w weekend", k: 1, per: "w", km: t.farKm * 2 }] };
+  for (const c of ["tennis", "fuel"]) if (!hasCat(c)) delete S.needs[c];
 }
 function mineDraft() {
   const d = tplDraft("empty"), m = budRaw(); d.pay = payGuess(); if (!d.pay.uop && !d.pay.inv) d.pay = null; else d.income = payNet(d.pay);

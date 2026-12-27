@@ -94,14 +94,19 @@ const ico = cat => `<span class="ico">${svg(CATS[cat]?.icon)}</span>`;
 // własne kategorie (S.customCats): wydatkowe wpadają przed „Inne”, wpływy na koniec
 const BASE_CATS = { ...CATS };
 let SPEND_CATS = [], SPENDS = new Set();
+// S.goneCats = { usunięta wbudowana: dokąd idą jej wpisy }. Usunięta zostaje w CATS jako niewyliczalna: znika z list, ale nazwa i ikona dalej działają
+const KEEPCATS = ["unknown", "other", "cash", "inc_other"];
+const hasCat = c => Object.prototype.propertyIsEnumerable.call(CATS, c);
+const liveCat = c => { for (let i = 0; i < 40 && S.goneCats[c]; i++) c = S.goneCats[c]; return c; };
 function applyCustomCats() {
   const cc = S.customCats || {};
-  for (const k of Object.keys(CATS)) delete CATS[k];
+  for (const k of Reflect.ownKeys(CATS)) delete CATS[k];
   for (const [k, v] of Object.entries(BASE_CATS)) {
     if (k === "other") for (const [ck, c] of Object.entries(cc)) if (!c.income) CATS[ck] = { name: c.name, icon: ICON[c.icon] ? c.icon : "tag", custom: true };
     CATS[k] = v;
   }
   for (const [ck, c] of Object.entries(cc)) if (c.income) CATS[ck] = { name: c.name, icon: ICON[c.icon] ? c.icon : "coins", income: true, custom: true };
+  for (const k of Object.keys(S.goneCats)) if (BASE_CATS[k]) Object.defineProperty(CATS, k, { value: BASE_CATS[k], enumerable: false, configurable: true });
   SPEND_CATS = Object.keys(CATS).filter(k => !CATS[k].excluded && !CATS[k].income); SPENDS = new Set(SPEND_CATS);
 }
 
@@ -207,14 +212,14 @@ const GATEWAY = /PAYPRO|PAYU|AUTOPAY|PAYNOW|NUVEI|PRZELEWY24|DOTPAY|TPAY|BLUE ME
    ============================================================ */
 const KEY = "fh.v1", KEYR = "fh.r";
 let SAVES = 0, SPLIT = false;
-const DEFAULT_STATE = { txns: {}, accounts: {}, owner: "", merchantCat: {}, txCat: {}, notes: {}, splits: {}, merchantName: {}, tennis: { rate: 100, summer: 80, ms: 15 }, customCats: {}, startDate: "2026-09-01",
+const DEFAULT_STATE = { txns: {}, accounts: {}, owner: "", merchantCat: {}, txCat: {}, notes: {}, splits: {}, merchantName: {}, tennis: { rate: 100, summer: 80, ms: 15 }, customCats: {}, goneCats: {}, startDate: "2026-09-01",
   v: 2, cash: null, bal: {}, edits: {}, trash: {}, assets: {}, goals: [], buys: {}, keep: {}, catView: { sort: "desc", ref: "usual" },
   oki: {}, okiMap: {}, biz: null, slack: 6, more: {}, needs: {}, car: null, split: null, bud: null, ui: UI0, tpl: null, watch: {}, dca: 0, receipts: {}, foodCat: {},
   net: { quotes: 1, at: 0, try: 0, tennis: 0, bied: { on: 0, at: 0, try: 0, st: "", drop: {} } }, quotes: {}, xtb: { at: null, acc: {} }, games: {}, gameLog: [] }; // opis pól: README, „Model danych”
 let S = load();
 S.tennis = Object.assign({ rate: 100, summer: 80, ms: 15 }, S.tennis);
 S.notes ||= {}; S.splits ||= {}; S.merchantName ||= {};
-S.customCats ||= {};
+S.customCats ||= {}; S.goneCats ||= {};
 if (S.bank) { delete S.bank; save(); } // połączenie z bankiem zostało usunięte (razem z hasłem)
 applyCustomCats();
 let SEEN_BEFORE = S.lastSeen || 0;
@@ -520,7 +525,7 @@ function ruleOf(hay) { let r = RULED.get(hay); if (r === undefined) { if (RULED.
 function classify(t) {
   if (t.src === "manual") {
     const merchant = t.contractor || "Wydatek";
-    return { merchant, mkey: "RECZNIE " + norm(merchant), cat: S.txCat[t.id] || (t.amount > 0 ? "inc_other" : "other"), ruleCat: "other", purpose: "", person: false, note: (S.notes || {})[t.id] || "" };
+    return { merchant, mkey: "RECZNIE " + norm(merchant), cat: liveCat(S.txCat[t.id] || (t.amount > 0 ? "inc_other" : "other")), ruleCat: "other", purpose: "", person: false, note: (S.notes || {})[t.id] || "" };
   }
   // to, co wynika z samego opisu operacji, liczymy raz; Twoje zmiany kategorii i nazw nakładamy za każdym razem
   let b = RAW.get(t); if (!b || b.o !== S.owner || b.d !== t.date || b.a !== t.amount || b.c !== t.contractor || b.r !== t.rawContractor || b.t !== t.title || b.x !== t.details || b.n !== t.cpAccount || b.own !== ownKey()) RAW.set(t, b = { ...describe(t), o: S.owner, d: t.date, a: t.amount, c: t.contractor, r: t.rawContractor, t: t.title, x: t.details, n: t.cpAccount, own: ownKey() });
@@ -530,6 +535,7 @@ function classify(t) {
   // Dla przelewów do osób zapamiętana kategoria osoby działa tylko, gdy tytuł nic nie mówi
   if (S.merchantCat[mkey] && !(person && b.said)) cat = S.merchantCat[mkey];
   if (S.txCat[t.id]) cat = S.txCat[t.id];
+  cat = liveCat(cat);
   // od startu portfela wypłata i wpłata gotówki to przesunięcie własnych pieniędzy, nie wydatek
   if (cat === "cash" && S.cash && t.date >= S.cash.since) cat = "cashmove";
   if (!CATS[cat]) cat = t.amount > 0 ? "inc_other" : "unknown"; // np. usunięta własna kategoria
@@ -592,7 +598,7 @@ function enrich() {
     if (parts && parts.length && t.amount < 0) {
       const used = parts.reduce((s, p) => s + p.amt, 0);
       out.push(Object.assign({}, t, { amount: +(t.amount + used).toFixed(2), splitParent: true }));
-      parts.forEach((p, i) => out.push(Object.assign({}, t, { id: t.id + "#" + i, parentId: t.id, amount: -p.amt, cat: p.cat, part: true })));
+      parts.forEach((p, i) => out.push(Object.assign({}, t, { id: t.id + "#" + i, parentId: t.id, amount: -p.amt, cat: liveCat(p.cat), part: true })));
     } else out.push(t);
     // tylko przed startem portfela: wypłata z bankomatu była tam wydatkiem, więc opisany wydatek zdejmujemy z „Gotówki bez opisu”
     if (isCashPay(t) && t.amount < 0 && t.date < S.cash.since)
@@ -729,6 +735,7 @@ function render(nav) {
   $("#accs").classList.toggle("hidden", bud || !Object.values(S.accounts).some(a => a.type === "business"));
   document.querySelectorAll(".seg button[data-acc]").forEach(b => b.setAttribute("aria-pressed", b.dataset.acc === ui.acc));
   document.querySelectorAll("nav.tabs button[data-view]").forEach(b => b.dataset.view === ui.view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  applyTheme();
   $("header").classList.toggle("hidden", ui.view === "settings" || !ENRICHED.length || ui.page && !ui.catDetail);
 
   const unknownCount = new Set(ENRICHED.filter(t => t.cat === "unknown" && counted(t)).map(t => t.mkey)).size;
@@ -1066,7 +1073,7 @@ function buildPlan(P, real) {
   // ułożony budżet jest nadrzędny: plan, „na dziś” i podpowiedzi liczą z tych samych kwot co pulpit Budżet
   const bv = !real && !P.raw && !P.guess && S.plan && P.goal === S.plan.goal && S.bud ? Fin.budgetAt(S.bud, cur < S.bud.start ? S.bud.start : cur) : null, lim = c => bv ? bv.env[c] ?? 0 : P.fix?.[c] ?? S.limits?.[c];
   const often = c => list.filter(t => t.cat === c && t.amount < 0 && months.includes(monthKey(t.date))).length / months.length >= 3;
-  const rare = real ? [] : bv ? rareIn(bv.env) : RARE.concat(Object.keys(CATS).filter(c => CATS[c].custom && !CATS[c].income)).filter(c => !P.fix?.[c] && !S.limits?.[c] && !S.needs[c]?.length && !often(c));
+  const rare = real ? [] : bv ? rareIn(bv.env) : RARE.filter(hasCat).concat(Object.keys(CATS).filter(c => CATS[c].custom && !CATS[c].income)).filter(c => !P.fix?.[c] && !S.limits?.[c] && !S.needs[c]?.length && !often(c));
   list = list.map(t => rare.includes(t.cat) ? { ...t, cat: "rare", cat0: t.cat } : t);
   const hist = months.map(m => sumBy(list, m)), now = sumBy(list, cur), proj = project(list, end).cats, need = P.goal / Fin.planMonths(P);
   // „nie tnij” dla kategorii ze wspólnej puli chroni jej część, resztę puli można ciąć
@@ -1469,7 +1476,7 @@ function inboxView() {
   const byM = {};
   for (const t of unknown) { (byM[t.mkey] ||= { key: t.mkey, name: t.merchant, sum: 0, n: 0, ex: t }); byM[t.mkey].sum -= t.amount; byM[t.mkey].n++; }
   const ms = Object.values(byM).sort((a, b) => b.sum - a.sum);
-  const quick = ["groceries", "eatout", "fun", "sport", "car", "home", "health", "shopping", "people", "other"];
+  const quick = ["groceries", "eatout", "fun", "sport", "car", "home", "health", "shopping", "people", "other"].filter(hasCat);
   const dups = suspectCard() + checkCard();
   if (!ms.length && dups) return dups;
   if (!ms.length) return `<div class="card empty" style="margin-top:14px">Wszystko ma kategorię.<br><span class="note">Nowe, nieznane sklepy pojawią się tutaj po kolejnym imporcie.</span></div>`;
@@ -1728,7 +1735,7 @@ function openNewCat(ctx) {
   NC = Object.assign({ income: false, icon: "tag" }, ctx);
   if (ctx.from === "qa") NC.income = qaState().plus;
   openSheet("Nowa kategoria", "Pojawi się wszędzie przy wyborze kategorii.", `
-    <div class="seg" style="margin:4px 0 12px"><button data-nckind="0" aria-pressed="${!NC.income}">Wydatek</button><button data-nckind="1" aria-pressed="${NC.income}">Wpływ</button></div>
+    ${ctx.from === "bd" ? "" : `<div class="seg" style="margin:4px 0 12px"><button data-nckind="0" aria-pressed="${!NC.income}">Wydatek</button><button data-nckind="1" aria-pressed="${NC.income}">Wpływ</button></div>`}
     <input class="search" id="ncName" placeholder="${NC.income ? "np. Sprzedaż na OLX" : "np. Pies, Dziecko, Kursy"}" maxlength="40" autocomplete="off">
     <div class="chips-wrap" id="ncIcons">${CAT_ICONS.map(i => `<button class="choice" data-ncicon="${i}" aria-pressed="${NC.icon === i}" aria-label="Ikona ${i}">${svg(i)}</button>`).join("")}</div>
     <button class="btn" data-act="ncSave">Dodaj kategorię</button>`);
@@ -1744,32 +1751,56 @@ function saveNewCat() {
   const ctx = NC; NC = null;
   if (ctx.from === "qa" && QA) { QA.catManual = id; QA.kind = CATS[id].income ? "in" : "out"; reopenAdd(); }
   else if (ctx.from === "tx" && S.txns[ctx.id]) { S.txCat[ctx.id] = id; render._dirty = true; openTx(ctx.id); }
+  else if (ctx.from === "bd" && ui.bd) { closeSheet(); if (SPEND_CATS.includes(id) && id !== "unknown") bdPut(id, ctx.id); render(true); }
   else { closeSheet(); render(); }
   toast(dup ? `Już jest: ${CATS[id].name}` : `Nowa kategoria: ${name}`);
 }
-function deleteCustomCat(id) {
-  const c = S.customCats[id]; if (!c) return;
-  const fb = c.income ? "inc_other" : "other";
-  const snap = JSON.stringify({ cc: S.customCats, tc: S.txCat, mc: S.merchantCat, sp: S.splits, b: S.bud, l: S.limits, n: S.needs, k: S.keep, m: S.more });
+function deleteCat(id, to = CATS[id]?.income ? "inc_other" : "other") {
+  const c = CATS[id]; if (!c || !hasCat(id) || KEEPCATS.includes(id) || !hasCat(to) || to === id) return;
+  const KEYS = ["customCats", "goneCats", "txCat", "merchantCat", "splits", "bud", "limits", "needs", "keep", "more"], snap = JSON.stringify(Object.fromEntries(KEYS.map(k => [k, S[k] ?? null])));
   if (S.bud) {
+    // kwota z budżetu idzie tam, gdzie wpisy; przesunięcia też
     S.bud = structuredClone(S.bud); delete S.bud.carry[id];
-    for (const v of S.bud.v) if (id in v.env) { const to = fb in v.env || !("rare" in v.env) ? fb : "rare"; v.env[to] = (v.env[to] || 0) + v.env[id]; delete v.env[id]; }
-    for (const [mo, l] of Object.entries(S.bud.mv)) { const env = Fin.budgetAt({ v: S.bud.v }, mo)?.env || {}, to = fb in env ? fb : "rare"; S.bud.mv[mo] = l.map(x => ({ ...x, f: x.f === id ? to : x.f, t: x.t === id ? to : x.t })).filter(x => x.f !== x.t); }
+    for (const [mo, l] of Object.entries(S.bud.mv)) { const env = Fin.budgetAt({ v: S.bud.v }, mo)?.env || {}, k = envKey(env, to); S.bud.mv[mo] = l.map(x => ({ ...x, f: x.f === id ? k : x.f, t: x.t === id ? k : x.t })).filter(x => x.f !== x.t); }
+    for (const v of S.bud.v) if (id in v.env) { const k = envKey(v.env, to), a = v.env[id]; delete v.env[id]; if (!c.income) v.env[k] = (v.env[k] || 0) + a; }
   }
   for (const k of ["limits", "needs", "keep", "more"]) if (S[k]?.[id] !== undefined) { S[k] = { ...S[k] }; delete S[k][id]; }
-  delete S.customCats[id];
-  for (const m of [S.txCat, S.merchantCat]) for (const k of Object.keys(m)) if (m[k] === id) m[k] = fb;
-  for (const ps of Object.values(S.splits)) for (const p of ps) if (p.cat === id) p.cat = fb;
-  applyCustomCats(); save(); render();
-  toast(`Usunięta: ${c.name} (wpisy przeszły do „${CATS[fb].name}”)`, () => { const o = JSON.parse(snap); S.customCats = o.cc; S.txCat = o.tc; S.merchantCat = o.mc; S.splits = o.sp; S.bud = o.b; if (o.l) S.limits = o.l; S.needs = o.n; S.keep = o.k; S.more = o.m; applyCustomCats(); save(); render(); });
+  if (c.custom) {
+    delete S.customCats[id];
+    for (const m of [S.txCat, S.merchantCat, S.goneCats]) for (const k of Object.keys(m)) if (m[k] === id) m[k] = to;
+    for (const ps of Object.values(S.splits)) for (const p of ps) if (p.cat === id) p.cat = to;
+  } else S.goneCats[id] = to; // wpisów nie ruszamy, więc „Przywróć” oddaje je z powrotem
+  ui.bd = null; if (ui.f.cat === id) ui.f.cat = "";
+  applyCustomCats(); save(); render._dirty = true; closeSheet();
+  toast(`Usunięta: ${c.name}. Wpisy są w „${CATS[to].name}”`, () => { for (const [k, v] of Object.entries(JSON.parse(snap))) if (v === null && k !== "bud") delete S[k]; else S[k] = v; applyCustomCats(); save(); render(); });
 }
+function openCatDel(id) {
+  const c = CATS[id]; if (!c || KEEPCATS.includes(id)) return;
+  const n = ENRICHED.filter(t => t.cat === id && !t.virtual).length, fb = c.income ? "inc_other" : "other", inBud = S.bud && !c.income && id in (Fin.budgetAt(S.bud, budNow())?.env || {});
+  const opts = Object.keys(CATS).filter(k => k !== id && k !== "unknown" && !!CATS[k].income === !!c.income && !CATS[k].excluded);
+  openSheet(`Usuń: ${esc(c.name)}`, n ? `${n} ${plural(n, "wpis", "wpisy", "wpisów")} w tej kategorii` : "Nie ma w niej żadnych wpisów", `
+    <div class="field"><span>Przenieś do</span><select class="inp" id="cdTo" style="width:62%">${opts.map(k => `<option value="${k}" ${k === fb ? "selected" : ""}>${esc(CATS[k].name)}</option>`).join("")}</select></div>
+    <p class="tiptext dim" style="margin:10px 0">Nic nie znika: wpisy, także przyszłe z tych samych sklepów, trafią do wybranej kategorii.${inBud ? " Jej kwota w budżecie też." : ""}${S.needs[id]?.length ? " Lista potrzeb tej kategorii zostanie skasowana." : ""}${["inc_salary", "inc_invoice"].includes(id) ? " Budżet przestanie sam rozpoznawać ten przychód i trzeba będzie wpisać go ręcznie." : ""}</p>
+    <button class="btn" data-p="catdeldo" data-v="${id}">Usuń kategorię</button><button class="btn ghost" data-act="close">Zostaw</button>`);
+}
+function catsView() {
+  const row = k => `<div class="field"><span style="display:flex;align-items:center;gap:10px">${ico(k)}<span>${esc(CATS[k].name)}${CATS[k].custom ? '<span class="mini-sub" style="display:block">własna</span>' : ""}</span></span>${KEEPCATS.includes(k) ? '<span class="mini-sub">potrzebna aplikacji</span>' : `<button class="xs" data-p="catdel" data-v="${k}" aria-label="Usuń kategorię ${esc(CATS[k].name)}">${svg("trash")}</button>`}</div>`;
+  const inc = Object.keys(CATS).filter(k => CATS[k].income), gone = Object.keys(S.goneCats).filter(k => BASE_CATS[k]);
+  return `${backBtn()}<div class="card"><button class="btn" data-newcat="settings">${svg("plus")}Nowa kategoria</button></div>
+  ${gone.length ? `<div class="card"><h2>Usunięte</h2>${gone.map(k => `<div class="field"><span>${esc(BASE_CATS[k].name)}<span class="mini-sub" style="display:block">wpisy są w: ${esc(CATS[liveCat(k)]?.name || "Inne")}</span></span><button class="link" data-p="catback" data-v="${k}">Przywróć</button></div>`).join("")}</div>` : ""}
+  <div class="card"><h2>Wydatki</h2>${SPEND_CATS.filter(k => k !== "unknown").map(row).join("")}</div>
+  <div class="card"><h2>Wpływy</h2>${inc.map(row).join("")}</div>`;
+}
+PAGES.catman = catsView;
+Object.assign(ACT, {
+  catdel: d => openCatDel(d.v), catdeldo: d => deleteCat(d.v, $("#cdTo").value),
+  catback: d => { const was = S.goneCats[d.v]; delete S.goneCats[d.v]; applyCustomCats(); save(); render(); toast(`Przywrócona: ${CATS[d.v].name}`, () => { S.goneCats[d.v] = was; applyCustomCats(); save(); render(); }); },
+});
 function customCatsCard() {
-  const cc = Object.entries(S.customCats);
   return `<div class="card">
-    <h2>Twoje kategorie</h2>
-    ${cc.length ? cc.map(([id, c]) => `<div class="field"><span style="display:flex;align-items:center;gap:10px"><span class="ico">${svg(ICON[c.icon] ? c.icon : "tag")}</span>${esc(c.name)} <span class="mini-sub">${c.income ? "wpływ" : "wydatek"}</span></span><button class="xs" data-catdel="${id}" aria-label="Usuń kategorię ${esc(c.name)}">${svg("close")}</button></div>`).join("")
-      : '<p class="note" style="margin:0 0 10px">Brakuje Ci jakiejś kategorii? Dodaj własną, np. „Pies” albo wpływ „Sprzedaż na OLX”.</p>'}
-    <button class="btn ghost" data-newcat="settings">${svg("plus")}Nowa kategoria</button>
+    <h2>Kategorie</h2>
+    <p class="note" style="margin:0 0 10px">${SPEND_CATS.length - 1} wydatków i ${Object.keys(CATS).filter(k => CATS[k].income).length} wpływów. Zbędne usuń, brakujące dodaj.</p>
+    <button class="btn ghost" data-p="page" data-v="catman">${svg("sliders")}Dodaj albo usuń kategorie</button>
   </div>`;
 }
 
@@ -1913,7 +1944,7 @@ function parseQuick(text) {
   let cat = null;
   for (const [re, c] of QUICK_KW) if (re.test(hay)) { cat = c; break; }
   if (!cat) for (const [re, , c] of RULES) if (re.test(hay)) { cat = c; break; }
-  const spendCat = cat && !CATS[cat]?.income ? cat : null;
+  cat = cat && liveCat(cat); const spendCat = cat && !CATS[cat]?.income ? cat : null;
   if (plus && !CATS[cat]?.income && (!cat || cat === "people" || cat === "gifts")) cat = incomeGuess(desc);
   if (!cat) cat = "other";
   return { amount, move, dir: deposit ? "in" : "out", date: date || isoDay(today), cash: cash ?? !plus, cashWord: cash === true, plus, cat, spendCat, desc: desc ? desc[0].toUpperCase() + desc.slice(1) : "" };
@@ -1921,9 +1952,9 @@ function parseQuick(text) {
 
 function incomeGuess(desc) {
   const h = norm(desc || "");
-  if (/PREZENT|URODZIN|IMIENIN|SWIET|GWIAZDK|OD MAMY|OD TATY|OD BABCI|OD DZIADK|OD RODZIC|KOPERT/.test(h)) return "inc_gift";
-  if (/WYPLAT|PENSJ|PREMI/.test(h)) return "inc_salary";
-  if (/FAKTUR|ZLECENI/.test(h)) return "inc_invoice";
+  if (/PREZENT|URODZIN|IMIENIN|SWIET|GWIAZDK|OD MAMY|OD TATY|OD BABCI|OD DZIADK|OD RODZIC|KOPERT/.test(h)) return liveCat("inc_gift");
+  if (/WYPLAT|PENSJ|PREMI/.test(h)) return liveCat("inc_salary");
+  if (/FAKTUR|ZLECENI/.test(h)) return liveCat("inc_invoice");
   for (const [k, c] of Object.entries(S.customCats)) if (c.income && h.includes(norm(c.name))) return k;
   return "inc_other";
 }
@@ -1967,7 +1998,7 @@ function updateQa() {
   const box = $("#qaPreview"); if (!box) return;
   const q = qaState(), kind = q.move ? "move" : q.plus ? "in" : "out", w = walletNow();
   const own = Object.keys(S.customCats).filter(k => !!CATS[k]?.income === q.plus);
-  const pick = q.plus ? ["inc_gift", "inc_other", "inc_salary", "inc_invoice", ...own] : ["tennis", "eatout", "groceries", "fuel", "sport", "fun", "car", "home", "health", "clothes", "gifts", "people", "bills", ...own, "other"];
+  const pick = q.plus ? ["inc_gift", "inc_other", "inc_salary", "inc_invoice", ...own].filter(hasCat) : ["tennis", "eatout", "groceries", "fuel", "sport", "fun", "car", "home", "health", "clothes", "gifts", "people", "bills", ...own, "other"].filter(hasCat);
   if (!pick.includes(q.cat)) pick.unshift(q.cat);
   document.querySelectorAll("#qaKind button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.qakind === kind)));
   const h = $("#sheet h3"); if (h) h.textContent = { move: "Konto i gotówka", in: "Dodaj wpływ", out: "Dodaj wydatek" }[kind];
@@ -1981,7 +2012,7 @@ function updateQa() {
     <div class="qa-row"><input class="inp" type="date" id="qaDate" aria-label="Data" value="${q.date}"></div>
     ${qaWarn(q)}
     <button class="btn" data-act="qaGo" ${q.amount ? "" : "disabled"}>${q.move ? "Zapisz" : "Dodaj"} ${amt}</button>
-    <div class="qa-hint">${q.move ? "To nie jest wydatek: pieniądze przechodzą między kontem a portfelem. Wypłaty z ING zwykle dopisują się same." : q.plus ? "Np. „200 od mamy w prezencie” albo „150 za OLX”." : q.pay === "cash" ? "Kwota zejdzie z portfela i trafi do wydatków." : "Płatności kartą i BLIK dopisują się same z powiadomień i plików. Wpisuj tu tylko te, których brakuje."} Rozumiem też: wczoraj, w sobotę, 14.12.</div>`;
+    <div class="qa-hint">${q.move ? "To nie jest wydatek: pieniądze przechodzą między kontem a portfelem. Wypłaty z ING zwykle dopisują się same." : q.plus ? "Np. „200 od mamy w prezencie” albo „150 za OLX”." : q.pay === "cash" ? "Kwota zejdzie z portfela i trafi do wydatków." : (NATIVE ? "Płatności kartą i BLIK dopisują się same z powiadomień i plików. Wpisuj tu tylko te, których brakuje." : "Płatności kartą i BLIK przyjdą z pliku z ING. Wpisuj tu tylko te, których w nim nie będzie.")} Rozumiem też: wczoraj, w sobotę, 14.12.</div>`;
 }
 function addManual() {
   const q = qaState();
@@ -2133,7 +2164,6 @@ document.addEventListener("click", e => {
   else if (d.nckind !== undefined) { NC.income = d.nckind === "1"; el.parentNode.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === el))); $("#ncName").placeholder = NC.income ? "np. Sprzedaż na OLX" : "np. Pies, Dziecko, Kursy"; }
   else if (d.ncicon) { NC.icon = d.ncicon; document.querySelectorAll("#ncIcons button").forEach(b => b.setAttribute("aria-pressed", String(b === el))); }
   else if (d.act === "ncSave") saveNewCat();
-  else if (d.catdel) deleteCustomCat(d.catdel);
   else if (d.view) goView(d.view);
   else if (d.go) goView(d.go);
   else if (d.cat) { if (!ui.catDetail) pushLayer("detail"); ui.catDetail = d.cat; render(true); scrollTo(0, 0); }
@@ -2239,7 +2269,7 @@ $("#backupFile").addEventListener("change", async e => {
 function restoreFrom(txt) {
   const o = JSON.parse(txt);
   if (!o || typeof o.txns !== "object") throw new Error("bad");
-  S = withDefaults(o); delete S.bank; S.customCats ||= {}; applyCustomCats(); migrate(); saveReceipts(); save(); render._init = false; render(); toast("Przywrócono kopię");
+  S = withDefaults(o); delete S.bank; S.customCats ||= {}; S.goneCats ||= {}; applyCustomCats(); migrate(); saveReceipts(); save(); render._init = false; render(); toast("Przywrócono kopię");
 }
 
 /* API do testów i przyszłej automatyzacji */
