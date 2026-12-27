@@ -9,32 +9,10 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  # jedno zadanie, bo na darmowe Maki w GitHubie bywa kolejka
+  build:
     runs-on: macos-15
     timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: ios
-    steps:
-      - uses: actions/checkout@v4
-      - name: Testy w symulatorze
-        run: |
-          set -o pipefail
-          id=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
-          xcodebuild test -project Finanse.xcodeproj -scheme Finanse -destination "id=$id" \
-            -resultBundlePath wynik.xcresult CODE_SIGNING_ALLOWED=NO | tail -n 150
-      - name: Zrzuty ekranu
-        if: always()
-        run: xcrun xcresulttool export attachments --path wynik.xcresult --output-path zrzuty
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: zrzuty
-          path: ios/zrzuty
-
-  ipa:
-    runs-on: macos-15
-    timeout-minutes: 20
     defaults:
       run:
         working-directory: ios
@@ -47,8 +25,31 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -n 40
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Finanse.app Payload/
+          ls -lR Payload
           zip -qry Finanse.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
           name: Finanse-ipa
           path: ios/Finanse.ipa
+      - name: Testy w symulatorze
+        run: |
+          set -o pipefail
+          id=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl bootstatus "$id" -b
+          xcodebuild test -project Finanse.xcodeproj -scheme Finanse -destination "id=$id" \
+            -resultBundlePath wynik.xcresult CODE_SIGN_IDENTITY=- | tail -n 150
+      - name: Raport o awarii
+        if: failure()
+        run: |
+          sleep 5
+          for f in ~/Library/Logs/DiagnosticReports/Finanse*.ips; do [ -f "$f" ] && head -c 15000 "$f"; done
+          xcrun simctl spawn booted log show --last 5m --style compact \
+            --predicate 'process == "Finanse" OR eventMessage CONTAINS "io.github.wardasiu.finanse"' | grep -iE 'error|fault|crash|exit|terminat' | tail -n 60
+      - name: Zrzuty ekranu
+        if: always()
+        run: xcrun xcresulttool export attachments --path wynik.xcresult --output-path zrzuty
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zrzuty
+          path: ios/zrzuty
