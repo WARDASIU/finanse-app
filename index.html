@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Finanse">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -208,6 +209,21 @@ main.wrap { padding-bottom: 150px; }
 .split summary { cursor: pointer; padding: 8px 0; font-weight: 600; font-size: 14px; }
 .xs { border: 0; background: var(--surface-2); color: var(--text); border-radius: 8px; width: 28px; height: 28px; margin-left: 6px; cursor: pointer; }
 .lf { display: flex; gap: 6px; margin: 0 0 10px; overflow-x: auto; }
+
+/* iPhone (Safari, ikona na ekranie początkowym i aplikacja z katalogu ios/) */
+@supports (-webkit-touch-callout: none) {
+  * { -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; }
+  button { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  /* pole z czcionką poniżej 16px powoduje przybliżenie strony */
+  input:not(.qa-input), select, textarea { font-size: 16px !important; }
+  input[type=date] { min-height: 40px; }
+  .scrim { touch-action: none; }
+  .sheet { bottom: var(--kb, 0px); max-height: min(88dvh, calc(100dvh - var(--kb, 0px) - env(safe-area-inset-top) - 8px)); overscroll-behavior: contain; }
+  /* treść nie wchodzi pod zegar i wycięcie, także gdy nagłówek jest ukryty */
+  body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 6; }
+  header.hidden + main { padding-top: env(safe-area-inset-top); }
+}
 </style>
 </head>
 <body>

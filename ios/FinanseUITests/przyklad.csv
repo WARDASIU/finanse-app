@@ -1,0 +1,13 @@
+"Lista transakcji";;;;;;;;;;;;;;;
+"Dane Użytkownika:";
+"TESTOWY JAN, UL. PRZYKŁADOWA 1";
+"Wybrane rachunki:";
+"Konto Direct (PLN)";;"00 0000 0000 0000 0000 0000 0001";
+;
+"Zakres dat:";"2026-11-01 - 2026-12-20";
+"Data transakcji";"Data księgowania";"Dane kontrahenta";"Tytuł";"Nr rachunku";"Nazwa banku";"Szczegóły";"Nr transakcji";"Kwota transakcji (waluta rachunku)";"Waluta";"Kwota blokady/zwolnienie blokady";"Waluta";"Kwota płatności w walucie";"Waluta";"Konto";"Saldo po transakcji";"Waluta"
+2026-12-18;2026-12-19;" BIEDRONKA 1234  KRAKOW ";" Płatność kartą 18.12.2026 ";'';;TR.KART;'2026001';-123,45;PLN;;;;;Konto Direct;1000,00;PLN
+2026-12-12;2026-12-12;" ORLEN STACJA 55  KRAKOW ";" Płatność kartą 12.12.2026 ";'';;TR.KART;'2026002';-250,00;PLN;;;;;Konto Direct;1123,45;PLN
+2026-12-10;2026-12-10;" FIRMA TESTOWA ";" WYNAGRODZENIE ";'';;PRZELEW;'2026003';6000,00;PLN;;;;;Konto Direct;1373,45;PLN
+2026-11-20;2026-11-20;" LIDL KRAKOW ";" Płatność kartą 20.11.2026 ";'';;TR.KART;'2026004';-300,00;PLN;;;;;Konto Direct;900,00;PLN
+2026-11-15;2026-11-15;" ZAGADKOWY SKLEP ";" Płatność kartą 15.11.2026 ";'';;TR.KART;'2026005';-40,00;PLN;;;;;Konto Direct;1200,00;PLN
