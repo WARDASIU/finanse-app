@@ -146,11 +146,7 @@ const GATEWAY = /PAYPRO|PAYU|AUTOPAY|PAYNOW|NUVEI|PRZELEWY24|DOTPAY|TPAY|BLUE ME
    Stan + zapis w telefonie
    ============================================================ */
 const KEY = "fh.v1";
-/* Aplikacja na iPhone'a (katalog ios/): okno natywne wstrzykuje window.FHNative i trzyma dane w pliku,
-   bo iOS potrafi wyczyścić localStorage. W przeglądarce i na Androidzie NATIVE = null. */
-const nativePort = window.FHNative && window.webkit?.messageHandlers?.finanse;
-const NATIVE = nativePort ? msg => nativePort.postMessage(msg) : null;
-const IOS = !!NATIVE || /iPhone|iPad|iPod/.test(navigator.userAgent);
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 const DEFAULT_STATE = { txns: {}, accounts: {}, owner: "", merchantCat: {}, txCat: {}, notes: {}, splits: {}, merchantName: {}, tennis: { rate: 100, summer: 80, ms: 15 }, customCats: {}, startDate: "2026-09-01" };
 let S = load();
 S.tennis = Object.assign({ rate: 100, summer: 80, ms: 15 }, S.tennis);
@@ -161,11 +157,10 @@ applyCustomCats();
 const ui = { view: "overview", month: null, acc: "all", catDetail: null, q: "", lf: "all" };
 
 function load() {
-  try { return Object.assign(structuredClone(DEFAULT_STATE), JSON.parse((NATIVE ? window.FHNative.state : localStorage.getItem(KEY)) || "{}")); }
+  try { return Object.assign(structuredClone(DEFAULT_STATE), JSON.parse(localStorage.getItem(KEY) || "{}")); }
   catch { return structuredClone(DEFAULT_STATE); }
 }
 function save() {
-  if (NATIVE) { NATIVE({ type: "save", json: JSON.stringify(S) }); return; } // o błędzie zapisu informuje okno natywne
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast("Nie udało się zapisać w pamięci przeglądarki"); }
 }
 
@@ -199,7 +194,7 @@ function toast(msg, undo) {
   t.classList.toggle("undo", !!undo); t.classList.add("show");
   clearTimeout(toast._t); toast._t = setTimeout(() => { t.classList.remove("show", "undo"); toast._undo = null; }, undo ? 5000 : 2600);
 }
-const buzz = () => { if (NATIVE) { NATIVE({ type: "haptic" }); return; } try { navigator.vibrate && navigator.vibrate(12); } catch {} };
+const buzz = () => { try { navigator.vibrate && navigator.vibrate(12); } catch {} };
 
 /* ============================================================
    Parser CSV z ING
@@ -488,7 +483,7 @@ function welcome() {
     <ol class="steps">
       <li>Moje ING → <b>Historia</b> → wybierz konta i zakres dat</li>
       <li><b>Pobierz</b> → format <b>CSV</b></li>
-      <li>Wybierz tutaj pobrany plik (możesz kilka naraz: osobiste i firmowe)${IOS && !NATIVE ? "" : " albo w Plikach stuknij <b>Udostępnij → Finanse</b>"}</li>
+      <li>Wybierz tutaj pobrany plik (możesz kilka naraz: osobiste i firmowe)${IOS ? "" : " albo w Plikach stuknij <b>Udostępnij → Finanse</b>"}</li>
     </ol>
     <p class="note" style="margin:12px 0 0">Możesz też zacząć bez pliku: wpisuj wydatki przyciskiem <b>+</b>.</p>
   </div>`;
@@ -698,7 +693,7 @@ function inboxView() {
 
 function installCard() {
   const standalone = matchMedia("(display-mode: standalone)").matches;
-  if (standalone || NATIVE) return "";
+  if (standalone) return "";
   return `<div class="card">
     <h2>Aplikacja na telefonie</h2>
     ${installEvt
@@ -802,11 +797,11 @@ function settingsView() {
   <div class="card">
     <h2>Twoje reguły</h2>
     <p class="note" style="margin:0 0 8px">${Object.keys(S.merchantCat).length} zapamiętanych sklepów, ${Object.keys(S.txCat).length} ręcznie zmienionych transakcji, ${Object.keys(S.notes || {}).length} notatek.</p>
-    <button class="btn ghost" data-act="export">${NATIVE ? "Zapisz kopię zapasową" : "Skopiuj kopię zapasową"}</button>
+    <button class="btn ghost" data-act="export">Skopiuj kopię zapasową</button>
     <button class="btn ghost" data-act="restore">Przywróć z kopii</button>
     <button class="btn ghost" data-act="wipe" style="color:#d33">Usuń wszystkie dane z telefonu</button>
   </div>
-  <p class="note" style="text-align:center;margin:12px 0 20px">Dane są tylko w pamięci tego telefonu i nigdzie nie są wysyłane.${NATIVE ? " Jedyny wyjątek: kopia iCloud telefonu, jeśli masz ją włączoną." : ""}</p>`;
+  <p class="note" style="text-align:center;margin:12px 0 20px">Dane są tylko w pamięci tego telefonu i nigdzie nie są wysyłane.</p>`;
 }
 
 /* ============================================================
@@ -1076,7 +1071,6 @@ document.addEventListener("click", e => {
   else if (d.act === "import") $("#file").click();
   else if (d.act === "back") popLayer();
   else if (d.act === "export") {
-    if (NATIVE) { NATIVE({ type: "share", name: `finanse-kopia-${isoDay(new Date())}.json`, text: JSON.stringify(S) }); return; }
     // W ramce Claude pobieranie plików jest zablokowane, więc kopiujemy do schowka
     navigator.clipboard.writeText(JSON.stringify(S)).then(() => toast("Kopia skopiowana do schowka. Wklej ją np. do notatki."), () => {
       const blob = new Blob([JSON.stringify(S)], { type: "application/json" });
@@ -1191,7 +1185,7 @@ render();
 importShared();
 
 /* ============================================================
-   iPhone: klawiatura i okno natywne
+   iPhone: klawiatura
    ============================================================ */
 // klawiatura iOS zasłania dół strony zamiast ją zmniejszyć, więc podnosimy okienko nad nią
 if (IOS && window.visualViewport) {
@@ -1202,8 +1196,3 @@ if (IOS && window.visualViewport) {
   };
   vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
 }
-// wywoływane z ios/Finanse/WebViewController.swift, gdy ktoś otworzy CSV w aplikacji
-function receiveFiles(files) {
-  importFiles(files.map(f => new File([Uint8Array.from(atob(f.b64), c => c.charCodeAt(0))], f.name)));
-}
-if (NATIVE) NATIVE({ type: "ready" });

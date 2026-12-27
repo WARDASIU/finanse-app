@@ -1,6 +1,0 @@
-xcuserdata/
-ios/build/
-ios/Payload/
-ios/*.ipa
-ios/*.xcresult
-.DS_Store
