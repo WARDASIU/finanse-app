@@ -8,8 +8,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#141414",
-  "theme_color": "#141414",
+  "background_color": "#E0E7EF",
+  "theme_color": "#162C49",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
@@ -23,7 +23,7 @@
       "files": [
         {
           "name": "csv",
-          "accept": [".csv", "text/csv", "text/comma-separated-values", "application/csv", "application/vnd.ms-excel", "text/plain"]
+          "accept": [".csv", ".pdf", "application/pdf", "text/csv", "text/comma-separated-values", "application/csv", "application/vnd.ms-excel", "text/plain"]
         }
       ]
     }
