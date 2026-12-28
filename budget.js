@@ -53,6 +53,7 @@ function envRow(x) {
   return `<button class="limit env" data-p="env" data-v="${x.c}">${planIco(x.c)}<span class="n">${esc(planName(x.c))}${ENVTXT[x.state] ? ` <span class="tag warn">${ENVTXT[x.state]}</span>` : ""}</span><span class="a">${money(x.spent)}<small> z ${money(x.limit)}</small></span><span class="track"><i class="${x.state === "over" ? "bad" : x.state === "ok" ? "" : "warnbar"}" style="width:${pct.toFixed(1)}%"></i></span><span class="meta rowmeta"><span>${extra ? `${signed(extra)} w tym miesiącu` : ""}</span>${x.state === "over" ? `<b class="bad">ponad o ${money(-x.left)}</b>` : `<span>zostało ${money(x.left)}</span>`}</span></button>`;
 }
 function budgetDesk() {
+  if (WIT && S.bud) return witDesk();
   if (!S.bud) return `<section class="sec hero">${guilloche()}<div class="lbl" style="position:relative">Budżet na miesiąc</div><div class="big">0<small>zł</small></div></section>
     <div class="card" style="margin-top:12px"><h2>Ułóż budżet</h2><p class="tiptext">Podajesz, ile zarabiasz i odkładasz, a resztę dzielisz na kategorie. Co miesiąc licznik startuje od zera.</p>
     <button class="btn" data-p="budstart" data-v="mine">Ułóż za mnie</button><p class="mini-sub" style="margin:0 0 10px">Tenis i dojazdy z liczby wyjazdów, reszta z Twoich ostatnich miesięcy. Przy każdej kwocie zobaczysz, skąd się wzięła.</p><button class="btn ghost" data-p="budstart" data-v="goal">Szablon: pod mój cel</button><button class="btn ghost" data-p="budstart" data-v="usual">Szablon: jak zwykle</button><button class="btn ghost" data-p="budstart" data-v="empty">Od zera</button></div>`;
@@ -278,7 +279,7 @@ Object.assign(ACT, {
   move: d => openMove(d.v, d.a), cover: d => openCover(d.v),
   envsave: d => {
     const v = numOf("#enAmt"), b = Fin.budgetAt(S.bud, budMonth()); if (!(v >= 0)) { toast("Wpisz kwotę"); return; }
-    if ($("#enHow [aria-pressed=true]")?.dataset.v === "one") { const x = Fin.r2(v - b.env[d.v]); if (!x) { closeSheet(); return; } const mo = budMonth(), was = S.bud.mv[mo] || []; S.bud.mv[mo] = [...was, x > 0 ? { f: "free", t: d.v, a: x } : { f: d.v, t: "free", a: -x }]; done(); toast("Zmienione w tym miesiącu", () => { S.bud.mv[mo] = was; save(); render(); }); return; }
+    if ($("#enHow [aria-pressed=true]")?.dataset.v === "one") { const x = Fin.r2(v - (b.env[d.v] || 0)); if (!x) { closeSheet(); return; } const mo = budMonth(), was = S.bud.mv[mo] || []; S.bud.mv[mo] = [...was, x > 0 ? { f: "free", t: d.v, a: x } : { f: d.v, t: "free", a: -x }]; done(); toast("Zmienione w tym miesiącu", () => { S.bud.mv[mo] = was; save(); render(); }); return; }
     const was = S.bud.v, shift = b.moved[d.v] || 0; putVersion(budMonth(), { env: { ...Fin.budgetAt({ v: S.bud.v }, budMonth()).env, [d.v]: Math.max(0, Math.round(v - shift)) } }); done(); toast(`${planName(d.v)}: ${money(v)} miesięcznie`, () => { S.bud.v = was; save(); render(); });
   },
   carry: (d, el) => { if (S.bud.carry[d.v]) delete S.bud.carry[d.v]; else S.bud.carry[d.v] = 1; el.setAttribute("aria-checked", String(!!S.bud.carry[d.v])); save(); render(); },

@@ -449,12 +449,17 @@ main.wrap { padding-bottom: 120px; }
 .btn.ghost[style*="--red"] { background: var(--paper); border: 1px solid var(--line-soft); }
 
 /* palety do wyboru w Wygląd i pulpity */
-[data-theme="las"] { --ground: #E4EBE3; --paper: #F0F5EF; --shell: #1C3B2C; --shell-2: #2B5140; --shell-ink: #EAF4ED; --shell-ink-2: #B4CFBF; --ink: #16231B; --ink-2: #445549; --ink-3: #4A5A50; --line: #AEC2B3; --line-soft: #C5D4C8; --guill: #92AD9C; --tint: #CCDDD0; --stamp: #8A4510; --red: #B3261E; --good: #1C5A3C; --warn: #7A5200; --focus: #8A4510; }
-@media (prefers-color-scheme: dark) { [data-theme="las"] { --ground: #0B1510; --paper: #12211A; --shell: #162E23; --shell-2: #20412F; --shell-ink: #E5F1E9; --shell-ink-2: #A7C8B5; --ink: #E5F1E9; --ink-2: #B1C6B9; --ink-3: #95AC9E; --line: #274235; --line-soft: #1D3228; --guill: #32573F; --tint: #1B3226; --stamp: #F0A96A; --red: #FF8A80; --good: #86D3A2; --warn: #F3C969; --focus: #F0A96A; } }
 [data-theme="sliwka"] { --ground: #EDE6EE; --paper: #F6F1F7; --shell: #43234A; --shell-2: #5B3463; --shell-ink: #F6ECF8; --shell-ink-2: #D5BCDA; --ink: #281A2B; --ink-2: #5A4A5E; --ink-3: #605064; --line: #C6B3CA; --line-soft: #D8CADB; --guill: #B498BA; --tint: #E0D0E3; --stamp: #8C4A00; --red: #A8221A; --good: #6B2C78; --warn: #7A5200; --focus: #8C4A00; }
 @media (prefers-color-scheme: dark) { [data-theme="sliwka"] { --ground: #150D18; --paper: #211626; --shell: #321C39; --shell-2: #45284E; --shell-ink: #F3E8F5; --shell-ink-2: #CDB2D3; --ink: #F3E8F5; --ink-2: #C9B7CE; --ink-3: #AE9AB4; --line: #432E4A; --line-soft: #32213A; --guill: #5B3D65; --tint: #35213D; --stamp: #F2B263; --red: #FF8A80; --good: #DDA2EA; --warn: #F3C969; --focus: #F2B263; } }
-[data-theme="grafit"] { --ground: #E7E8E6; --paper: #F3F4F2; --shell: #26292B; --shell-2: #3B4043; --shell-ink: #F1F2EF; --shell-ink-2: #C3C7C3; --ink: #1C1E1F; --ink-2: #4B5052; --ink-3: #535859; --line: #B9BDB9; --line-soft: #CDD0CC; --guill: #A2A8A2; --tint: #D7DAD4; --stamp: #8F4210; --red: #B3261E; --good: #46610A; --warn: #7A5200; --focus: #46610A; }
-@media (prefers-color-scheme: dark) { [data-theme="grafit"] { --ground: #101112; --paper: #1A1C1D; --shell: #202325; --shell-2: #303437; --shell-ink: #F0F2EC; --shell-ink-2: #B9BEB6; --ink: #F0F2EC; --ink-2: #BEC3BB; --ink-3: #A0A69E; --line: #35393B; --line-soft: #272A2C; --guill: #474D49; --tint: #2A2E2F; --stamp: #F2A264; --red: #FF8A80; --good: #C5E063; --warn: #F3C969; --focus: #C5E063; } }
+[data-theme="noc"] { color-scheme: dark; --ground: #000000; --paper: #0E1013; --shell: #0B0C0F; --shell-2: #1F2327; --shell-ink: #F2F5EE; --shell-ink-2: #B6BCB2; --ink: #F2F5EE; --ink-2: #BEC4BA; --ink-3: #9AA196; --line: #2A2E2C; --line-soft: #1D201F; --guill: #3A4238; --tint: #1C2020; --stamp: #FF9F6B; --red: #FF8A80; --good: #C8F04B; --warn: #F3C969; --focus: #C8F04B; }
+[data-theme="bordo"] { --ground: #F1E6E8; --paper: #F9F2F3; --shell: #551528; --shell-2: #742640; --shell-ink: #FBECEF; --shell-ink-2: #E3B9C4; --ink: #2C151C; --ink-2: #5E4550; --ink-3: #644C56; --line: #CDB0B9; --line-soft: #DECAD0; --guill: #A58AC6; --tint: #E4D5EC; --stamp: #5B2A8C; --red: #A8221A; --good: #5B2A8C; --warn: #7A5200; --focus: #5B2A8C; }
+@media (prefers-color-scheme: dark) { [data-theme="bordo"] { --ground: #14090D; --paper: #211016; --shell: #43111F; --shell-2: #5C1D30; --shell-ink: #FAE9ED; --shell-ink-2: #DDB2BE; --ink: #FAE9ED; --ink-2: #D0B5BD; --ink-3: #B5979F; --line: #47262F; --line-soft: #341A22; --guill: #63303D; --tint: #3A1B25; --stamp: #F2B263; --red: #FF8A80; --good: #C9A0F5; --warn: #F3C969; --focus: #F2B263; } }
+/* Witaminka: tabela budżetu */
+.wit { table-layout: fixed; font-size: 13px; } .wit th:first-child { width: 33%; } .wit td, .wit th { padding: 4px 0 4px 6px; } .wit thead th { padding-bottom: 6px; }
+.wit th[scope="row"] { padding: 0; border-left: 5px solid var(--g); } .wit th button { width: 100%; min-height: 44px; border: 0; background: none; padding: 4px 0 4px 8px; text-align: left; color: var(--ink); font: 600 13px/17px var(--sans); overflow-wrap: anywhere; cursor: pointer; }
+.wit .total th { border-left: 0; padding: 10px 0; } .wit .inp { width: 100%; min-width: 0; height: 40px; padding: 0 6px; text-align: right; font: 500 16px/20px var(--mono); }
+.wit .gh th { padding: 8px 10px; border-left: 5px solid var(--g); background: color-mix(in srgb, var(--g) 22%, var(--paper)); font: 700 13px/18px var(--sans); } .wit .ga td { text-align: left; padding: 0 0 12px; } .wit .ga .link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; } .wit .ga svg.i { width: 16px; height: 16px; }
+.g-m { --g: #6FA8D6; } .g-o { --g: #E58BB4; } .g-n { --g: #8F8FAE; }
 .themes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .theme { border: 2px solid var(--line-soft); border-radius: 12px; padding: 0 0 8px; overflow: hidden; background: var(--paper); color: var(--ink); font: 600 14px/18px var(--sans); cursor: pointer; }
 .theme[aria-pressed="true"] { border-color: var(--stamp); }
@@ -523,6 +528,7 @@ main.wrap { padding-bottom: 120px; }
 <script src="xtb.js"></script>
 <script src="market.js"></script>
 <script src="settings.js"></script>
+<script src="witaminka.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
