@@ -23,7 +23,7 @@ const WCATS = {
 };
 const WINC = { inc_salary: { name: "Wynagrodzenie", icon: "briefcase", income: true }, inc_side: { name: "Praca dorywcza", icon: "wrench", income: true }, inc_other: { name: "Inne wpływy", icon: "plus", income: true } };
 // kategorie z wersji „Paweł”, których tu nie ma na liście: dokąd idą ich wpisy (można je przywrócić w Ustawienia → Kategorie)
-const WGONE = { fuel: "transport", car: "transport", tennis: "sport", fun: "eatout", home: "cosm", bills: "other", subs: "other", shopping: "other", people: "other", insurance: "other", bank: "other", inc_invoice: "inc_side", inc_gift: "inc_other" };
+const WGONE = { fuel: "transport", car: "transport", tennis: "sport", fun: "eatout", home: "cosm", bills: "other", subs: "other", shopping: "other", people: "other", insurance: "other", bank: "other", loan: "other", inc_invoice: "inc_side", inc_gift: "inc_other" };
 // słowa z tytułów przelewów i szybkiego dodawania; mają pierwszeństwo przed wspólnymi regułami
 const WWORDS = [
   [/CZYNSZ|WYNAJEM/, "rent"], [/PAPIEROS|E-?PAPIEROS|SZLUG|FAJKI|LIQUID|TYTON|TRAFIKA|\bIQOS|\bVAPE/, "cigs"], [/PAZNOK|PAZNOKC|MANICUR|PEDICUR|HYBRYD/, "nails"],
@@ -38,7 +38,7 @@ function witState() {
 }
 if (WIT) {
   Object.assign(UI0, { theme: "sliwka", start: "budget", last: "budget", alert: 0, push: 0, hide: { menu: 1, tips: 1, savings: 1 } });
-  for (const k of ["budget", "split", "plan", "tennis", "smoke"]) delete SECS[k];
+  for (const k of ["budget", "year", "split", "plan", "tennis", "smoke"]) delete SECS[k];
 }
 // kategorie i reguły: woła app.js, zanim cokolwiek policzy
 function witCats(base) {

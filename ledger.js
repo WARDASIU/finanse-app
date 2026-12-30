@@ -18,6 +18,10 @@ function migrate() {
   // bo tych pieniędzy już nie ma, a bez nich dawne miesiące wyglądałyby na tańsze, niż były.
   S.cash ||= { since: monthKey(addDays(today, -14)) + "-01", open: 0 };
   if (!Object.keys(S.bal).length) updateBalances(Object.values(S.txns));
+  if (!S.fixN) { // 2.2: znak i nazwa we wpisach z powiadomień; kopia sprzed naprawy zostaje w telefonie
+    if (Object.values(S.txns).some(t => t.src === "notif")) try { localStorage.setItem(KEY + ".przed-2.2", JSON.stringify({ ...S, receipts: undefined, notifLog: [] })); } catch { /* brak miejsca */ }
+    migrate.fixed = fixNotifs(); S.fixN = 1;
+  }
   for (const [id, x] of Object.entries(S.trash)) if (x.t.src && x.t.src !== "pdf" && Date.now() - x.at > 90 * 864e5) delete S.trash[id];
   save();
 }
@@ -33,7 +37,7 @@ function bankAccounts() {
   if (!list.length) return [];
   // powiadomienia i wpisy ręczne nie znają numeru konta: idą na główne konto swojego rodzaju
   const main = type => list.filter(a => a.type === type).sort((x, y) => y.n - x.n)[0] || list[0];
-  for (const t of ENRICHED) if (!t.virtual && t.currency === "PLN" && (t.src === "notif" || t.src === "manual" && t.pay !== "cash")) main(t.accType).later.push({ date: t.date, amount: t.amount, at: t.notifTime || t.created || 0 });
+  for (const t of ENRICHED) if (!t.virtual && t.currency === "PLN" && (t.src === "notif" || t.src === "manual" && t.pay !== "cash")) (t.acc && list.find(a => norm(a.name) === norm(t.acc)) || main(t.accType)).later.push({ date: t.date, amount: t.amount, at: t.notifTime || t.created || 0 });
   return list.map(a => ({ ...a, amount: Fin.accountBalance(a.b, a.later) }));
 }
 const bankTotal = () => { const l = bankAccounts(); return l.length ? Fin.r2(Fin.sum(l.map(a => a.amount))) : null; };

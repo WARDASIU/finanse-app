@@ -39,16 +39,25 @@ function suggest(c, env) {
 
 /* ---------- gotowy „Mój miesiąc” ---------- */
 // trasy i gry wpisujemy jako jedyną listę potrzeb tych kategorii: wcześniejsze się nie dodają, tylko są zastępowane
+const BALLS = "Piłki"; // stały koszt, nie wyjście na kort
+function tripNeeds() {
+  const t = S.trip, on = l => l.filter(x => x.k > 0); S.car = { use: t.use, price: t.price };
+  S.needs = { ...S.needs, tennis: on([{ n: "Kort", k: t.court, per: "m", price: t.courtP }, { n: "Trening z trenerem", k: t.coach, per: "m", price: t.coachP }, { n: BALLS, k: t.balls > 0 ? 1 : 0, per: "m", price: t.balls || 0 }]),
+    fuel: on([{ n: "Dojazd na kort", k: t.court, per: "m", km: t.goKm * 2 }, { n: "Dojazd na trening", k: Math.max(0, t.coach - Math.min(t.join, t.court)), per: "m", km: t.goKm * 2 }, { n: "Wyjazd w weekend", k: t.wk, per: "m", km: t.farKm * 2 }, ...Object.values(S.routes).map(r => ({ n: r.n, k: r.k, per: "m", km: r.km * 2 }))]) };
+  for (const c of ["tennis", "fuel"]) if (!hasCat(c) || !S.needs[c].length) delete S.needs[c];
+}
 function mineNeeds() {
+  if (S.trip) return tripNeeds();
   const t = { ...TPL, ...S.tpl };
   S.car = { use: t.use, price: t.price };
-  S.needs = { ...S.needs, tennis: [{ n: "Kort", k: TPL.court, per: "m", price: t.courtP }, { n: "Trening z trenerem", k: TPL.coach, per: "m", price: t.coachP }],
+  S.needs = { ...S.needs, tennis: [{ n: "Kort", k: TPL.court, per: "m", price: t.courtP }, { n: "Trening z trenerem", k: TPL.coach, per: "m", price: t.coachP }, { n: BALLS, k: 1, per: "m", price: t.balls }],
     fuel: [{ n: "Dojazd na kort", k: TPL.court, per: "m", km: t.goKm * 2 }, { n: "Dojazd na trening", k: TPL.coach, per: "m", km: t.goKm * 2 }, { n: "Wyjazd w weekend", k: 1, per: "w", km: t.farKm * 2 }] };
   for (const c of ["tennis", "fuel"]) if (!hasCat(c)) delete S.needs[c];
 }
-function mineDraft() {
-  const d = tplDraft("empty"), m = budRaw(); d.pay = payGuess(); if (!d.pay.uop && !d.pay.inv) d.pay = null; else d.income = payNet(d.pay);
-  if (!d.save) d.save = Math.round(d.income * .4 / 100) * 100; d.buffer ||= 400; d.cut = {};
+// yr = { pay, live, buffer }: budżet pod plan roku, na życie idzie dokładnie live
+function mineDraft(yr) {
+  const d = tplDraft("empty"), m = budRaw(); d.pay = yr?.pay || payGuess(); if (!d.pay.uop && !d.pay.inv) d.pay = null; else d.income = payNet(d.pay);
+  if (!d.save) d.save = Math.round(d.income * .4 / 100) * 100; d.buffer ||= 400; d.cut = {}; if (yr) { d.save = Math.max(0, Math.round(d.income - yr.live)); d.buffer = yr.buffer; }
   const keys = m && !m.few ? m.cats.filter(x => x.c !== "unknown" && (x.base >= 20 || needOf(x.c))).map(x => x.c) : Object.keys(S.needs); d.env = Object.fromEntries(keys.map(c => [c, 0]));
   for (const c of keys) d.env[c] = suggest(c, d.env).v;
   for (const c of keys) if (d.env[c] < 10) delete d.env[c];
@@ -72,7 +81,7 @@ function envView() {
   return `${backBtn()}<div class="card"><div class="hero-label">${planIco(c)} ${esc(planName(c))}</div>
     ${x ? `<div class="hero-num">${money(x.spent)}</div><p class="tiptext dim" style="margin:2px 0 8px">wydane z ${money(limit)} w ${MON_LOC[+b.mo.slice(5, 7) - 1]}</p><div class="limit" style="cursor:default;border:0;padding:0 0 8px"><span class="track"><i class="${x.state === "over" ? "bad" : ""}" style="width:${Math.min(100, Math.max(0, x.spent / Math.max(1, limit) * 100)).toFixed(1)}%"></i></span></div>
       <p class="tiptext">${x.left < 0 ? `<b class="bad">Ponad limit o ${money(-x.left)}.</b>` : `Zostało <b>${money(x.left)}</b>${b.cal && !x.fixed && x.left > 0 ? `, czyli ${money(x.left / days)} dziennie` : ""}.`}${x.carry ? ` W tym ${money(x.carry)} z poprzedniego miesiąca.` : ""}${x.state === "pace" ? ` Zwykle do końca miesiąca wydajesz tu jeszcze ok. ${money(x.after)}.` : ""}</p>${x.left < 0 && !closed ? `<button class="btn" data-p="cover" data-v="${c}">Skąd to wziąć?</button>` : ""}` : ""}
-    ${d ? amount("bd-" + c, `data-bdc="${c}"`) : closed ? "" : `${amount("enAmt", "")}<div class="seg" id="enHow" style="margin:0 0 10px"><button data-p="press" data-v="all" aria-pressed="true">Na stałe</button><button data-p="press" data-v="one" aria-pressed="false">Tylko ${mName(b.mo).split(" ")[0]}</button></div><div class="two"><button class="btn" data-p="envsave" data-v="${c}">Zapisz kwotę</button><button class="btn ghost" data-p="move" data-v="${c}">Przesuń</button></div>`}</div>
+    ${d ? amount("bd-" + c, `data-bdc="${c}"`) : closed ? "" : `${amount("enAmt", "")}<div class="seg" id="enHow" style="margin:0 0 10px"><button data-p="press" data-v="all" aria-pressed="true">Na stałe</button><button data-p="press" data-v="one" aria-pressed="false">Tylko ${mName(b.mo).split(" ")[0]}</button></div><div class="two"><button class="btn" data-p="envsave" data-v="${c}">Zapisz kwotę</button><button class="btn ghost" data-p="move" data-v="${c}">Przesuń</button></div>`}${has && !closed ? `<button class="btn ghost" data-p="${d ? "bddel" : "envdel"}" data-v="${c}" style="color:var(--red);margin-top:10px">${svg("trash")}Usuń z budżetu</button><p class="mini-sub" style="margin:0">Wpisy${d ? "" : " i wcześniejsze miesiące"} zostają.</p>` : ""}</div>
   <div class="card"><h2>Skąd ta kwota</h2>${s.lines.map(([n, v, i]) => i === undefined ? slim(n, v) : `<button class="payrow need" data-p="need" data-v="${c}" data-a="${i}"><span>${n}</span><span class="num">${v}</span></button>`).join("")}${cutBy ? slim("Ścięte, żeby starczyło na oszczędności", "−" + money(cutBy)) : ""}${s.lines.length ? slim("<b>Propozycja</b>", `<b>${money(Math.max(0, s.v - cutBy))}</b>`) : ""}
     ${s.note ? `<p class="tiptext dim" style="margin-top:8px">${s.note}</p>` : ""}${has && s.lines.length && Math.abs(env[c] - Math.max(0, s.v - cutBy)) >= 5 ? `<p class="tiptext" style="margin-top:8px">Masz ustawione ${money(env[c])}.</p>${closed ? "" : `<button class="btn ghost" data-p="envprop" data-a="${Math.max(0, s.v - cutBy)}">Wstaw propozycję</button>`}` : ""}${rare.length ? `<p class="tiptext dim" style="margin-top:8px">Wspólna pula na: ${rare.map(r => esc(CATS[r].name.toLowerCase())).join(", ")}.</p>` : ""}
     ${budgetTools(null, { c, target: limit, brief: true })}</div>
@@ -116,7 +125,7 @@ function splitNow() {
   const miss = !p ? "all" : !p.uop && b.pay.uop ? "uop" : !p.inv && b.pay.inv ? "inv" : ""; ui.sp = { for: p?.date || "", uop: p?.uop || b.pay.uop || (b.pay.inv ? 0 : b.income), inv: p?.inv || b.pay.inv || 0, miss }; return { b, p, ...ui.sp };
 }
 function splitFor(uop, inv, b = splitBase()) {
-  const pit = inv > 0 ? Fin.r2(inv * (b.pay.rate || 0) / 100) : 0, zus = inv > 0 ? b.pay.zus || 0 : 0, bills = Fin.sum(FIXENV.map(c => b.env[c] || 0)), life = Fin.sum(Object.values(b.env)) - bills + b.slack, aside = Math.max(0, b.buffer || 0);
+  const pit = inv > 0 ? Fin.r2(inv * (b.pay.rate || 0) / 100) : 0, zus = inv > 0 || hasBiz() ? b.pay.zus || 0 : 0, bills = Fin.sum(FIXENV.map(c => b.env[c] || 0)), life = Fin.sum(Object.values(b.env)) - bills + b.slack, aside = Math.max(0, b.buffer || 0);
   const s = Fin.split({ amount: uop + inv, tax: pit + zus, bills, life, reserve: b.reserve + aside, goals: S.goals.map(g => ({ name: g.name, left: Math.max(0, g.amount - (g.saved || 0)) })) }), reserve = Math.min(s.reserve, b.reserve);
   return { ...s, pit: Math.min(pit, s.tax), zus: Fin.r2(s.tax - Math.min(pit, s.tax)), reserve, buffer: Fin.r2(s.reserve - reserve), net: Fin.r2(uop + inv - s.tax), aim: b.save };
 }
@@ -135,7 +144,7 @@ function splitView() {
   <div class="card"><h2>Podziel to tak</h2><div id="spOut">${splitOut(x.uop, x.inv)}</div>${x.p && S.split !== x.p.date ? `<button class="btn" data-p="splitdone" data-a="${x.p.date}">Zrobione</button>` : ""}${S.bud ? "" : '<button class="btn ghost" data-p="budstart" data-v="mine">Ułóż budżet za mnie</button>'}<p class="note" style="margin-top:8px">Aplikacja tylko liczy. Przelewy robisz w banku.</p></div>`;
 }
 function splitCard() {
-  const p = (S.bud || S.plan) && lastPay(), today = isoDay(new Date()); if (!p || S.split === p.date || p.date < addDays(today, -7) || monthKey(p.date) < (S.bud?.start || S.plan.start)) return "";
+  if (yearOn()) return ""; const p = (S.bud || S.plan) && lastPay(), today = isoDay(new Date()); if (!p || S.split === p.date || p.date < addDays(today, -7) || monthKey(p.date) < (S.bud?.start || S.plan.start)) return "";
   const x = splitNow(); if (!x) return ""; const s = splitFor(x.uop, x.inv, x.b);
   return `<section class="sec"><div class="sec-h"><h2>Podziel wypłatę</h2><span class="tot">${money(x.uop + x.inv)}</span></div><p class="tiptext">Oszczędności <b>${money(s.save)}</b>${s.buffer ? `, awaryjne <b>${money(s.buffer)}</b>` : ""}${s.tax ? `, podatek i składka <b>${money(s.tax)}</b>` : ""}.</p><button class="btn" data-p="page" data-v="split">Pokaż podział</button></section>`;
 }

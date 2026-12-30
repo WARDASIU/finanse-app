@@ -16,6 +16,7 @@ const CATS = {
   home:       { name: "Dom i drogeria", icon: "home" },
   shopping:   { name: "Zakupy online i elektronika", icon: "box" },
   fun:        { name: "Rozrywka i wyjazdy", icon: "ticket" },
+  loan:       { name: "Raty kredytu", icon: "bank" },
   cash:       { name: "Gotówka bez opisu", icon: "cash" },
   people:     { name: "Przelewy do osób", icon: "people" },
   gifts:      { name: "Prezenty", icon: "gift" },
@@ -205,7 +206,7 @@ function purposeOf(title) {
     .replace(/\s+/g, " ").trim();
 }
 
-const GATEWAY = /PAYPRO|PAYU|AUTOPAY|PAYNOW|NUVEI|PRZELEWY24|DOTPAY|TPAY|BLUE MEDIA|ESPAGO|STRIPE/;
+const GATEWAY = /KRAJOWY INTEGRATOR PLATNOSCI|PAYPRO|PAYU|AUTOPAY|PAYNOW|NUVEI|PRZELEWY24|DOTPAY|TPAY|BLUE MEDIA|ESPAGO|STRIPE/;
 
 /* ============================================================
    Stan + zapis w telefonie
@@ -215,7 +216,7 @@ let SAVES = 0, SPLIT = false;
 const DEFAULT_STATE = { txns: {}, accounts: {}, owner: "", merchantCat: {}, txCat: {}, notes: {}, splits: {}, merchantName: {}, tennis: { rate: 100, summer: 80, ms: 15 }, customCats: {}, goneCats: {}, startDate: "2026-09-01",
   v: 2, cash: null, bal: {}, edits: {}, trash: {}, assets: {}, goals: [], buys: {}, keep: {}, catView: { sort: "desc", ref: "usual" },
   oki: {}, okiMap: {}, biz: null, slack: 6, more: {}, needs: {}, car: null, split: null, bud: null, ui: UI0, tpl: null, watch: {}, dca: 0, receipts: {}, foodCat: {},
-  net: { quotes: 1, at: 0, try: 0, tennis: 0, bied: { on: 0, at: 0, try: 0, st: "", drop: {} } }, quotes: {}, xtb: { at: null, acc: {} }, games: {}, gameLog: [] }; // opis pól: README, „Model danych”
+  net: { quotes: 1, at: 0, try: 0, tennis: 0, bied: { on: 0, at: 0, try: 0, st: "", drop: {} } }, quotes: {}, xtb: { at: null, acc: {} }, games: {}, gameLog: [], year: null, trip: null, wait: {}, owed: {}, asked: {}, dates: {}, held: {}, srcMain: "wallet", walletAt: 0, presets: {}, routes: {}, routeN: {}, drives: {} }; // opis pól: README, „Model danych”
 if (WIT) { Object.assign(DEFAULT_STATE, witState()); PURPOSE_RULES.unshift(...WWORDS); RULES.unshift(...WWORDS.map(([re, c]) => [re, null, c])); }
 let S = load();
 S.tennis = Object.assign({ rate: 100, summer: 80, ms: 15 }, S.tennis);
@@ -529,12 +530,12 @@ function classify(t) {
     return { merchant, mkey: "RECZNIE " + norm(merchant), cat: liveCat(S.txCat[t.id] || (t.amount > 0 ? "inc_other" : "other")), ruleCat: "other", purpose: "", person: false, note: (S.notes || {})[t.id] || "" };
   }
   // to, co wynika z samego opisu operacji, liczymy raz; Twoje zmiany kategorii i nazw nakładamy za każdym razem
-  let b = RAW.get(t); if (!b || b.o !== S.owner || b.d !== t.date || b.a !== t.amount || b.c !== t.contractor || b.r !== t.rawContractor || b.t !== t.title || b.x !== t.details || b.n !== t.cpAccount || b.own !== ownKey()) RAW.set(t, b = { ...describe(t), o: S.owner, d: t.date, a: t.amount, c: t.contractor, r: t.rawContractor, t: t.title, x: t.details, n: t.cpAccount, own: ownKey() });
+  let b = RAW.get(t); if (!b || b.o !== S.owner || b.d !== t.date || b.a !== t.amount || b.c !== t.contractor || b.r !== t.rawContractor || b.t !== t.title || b.x !== t.details || b.n !== t.cpAccount || b.p !== t.pair || b.ac !== t.acc || b.own !== ownKey()) RAW.set(t, b = { ...describe(t), o: S.owner, d: t.date, a: t.amount, c: t.contractor, r: t.rawContractor, t: t.title, x: t.details, n: t.cpAccount, p: t.pair, ac: t.acc, own: ownKey() });
   let { merchant, cat } = b; const { mkey, purpose, person } = b;
   if (S.merchantName[mkey]) merchant = S.merchantName[mkey];
   const ruleCat = cat;
   // Dla przelewów do osób zapamiętana kategoria osoby działa tylko, gdy tytuł nic nie mówi
-  if (S.merchantCat[mkey] && !(person && b.said)) cat = S.merchantCat[mkey];
+  if (S.merchantCat[mkey] && mkey !== "—" && !(person && b.said)) cat = S.merchantCat[mkey];
   if (S.txCat[t.id]) cat = S.txCat[t.id];
   cat = liveCat(cat);
   // od startu portfela wypłata i wpłata gotówki to przesunięcie własnych pieniędzy, nie wydatek
@@ -562,9 +563,12 @@ function describe(t) {
   if (/NIE PALENIE/.test(nt)) { cat = "smoke"; merchant = "Nie palę"; }
   else if (t.date >= "2027-01-01" && isTransfer && /\bOKI\b|OSOBISTE KONTO INWESTYC/.test(nc + " " + nt)) { cat = "oki"; merchant = titleCase(firstChunk) || "OKI"; }
   else if (/\bXTB\b|X-TRADE BROKERS/.test(nc + " " + nt)) { cat = "invest"; merchant = "XTB"; }
+  else if (t.src === "notif" && (t.pair || /PRZELEW WEWNETRZN|MIEDZY (WLASNYMI|TWOIMI|SWOIMI)|NA WLASNE KONTO/.test(nt) || /OSZCZ/.test(norm(t.acc)) && !/ODSET|PODATEK/.test(nt))) { cat = "transfer"; merchant = "Przelew własny"; }
   else if (/PRZELEW WLASNY/.test(nt) || (t.cpAccount && own.has(t.cpAccount)) || (owner && nc.startsWith(owner))) { cat = "transfer"; merchant = "Przelew własny"; }
   else if (/BLOKADA POD TRANS|ZWOLNIENIE BLOKADY/.test(nt)) { cat = "hold"; merchant = "Blokada BLIK"; }
   else if (/NALICZONE ODSETKI|PODATEK OD ODSET/.test(nt)) { cat = t.amount > 0 ? "inc_other" : "bank"; merchant = "Odsetki ING"; }
+  else if (t.amount < 0 && /\bRATA KREDYTU|SPLATA (RATY |KREDYTU)/.test(nt)) { cat = "loan"; merchant = "Rata kredytu"; }
+  else if (t.amount > 0 && /PLAN EMERYTALNY|\bPPK\b/.test(nc + " " + nt)) { cat = "inc_other"; merchant = "Zwrot z PPK"; }
   else if (t.amount > 0 && /WYNAGRODZENIE|PREMIA|WYROWNANIE WYN/.test(nt)) cat = "inc_salary";
   else if (t.amount > 0 && /FAKTURA/.test(nt)) cat = "inc_invoice";
   else if (t.amount < 0 && (/WYPLATA GOTOWKI|WYPLATA Z BANKOMATU/.test(nt) || norm(t.details) === "WYPLATA GOTOWKI")) { cat = "cash"; merchant = "Bankomat " + titleCase((t.rawContractor.split(/\s{2,}/)[0] || "").replace(/\d+/g, "").trim()); }
@@ -572,7 +576,7 @@ function describe(t) {
   else if (isTransfer && !ruleOf(hay)) {
     // przelew do/od osoby: kategoria z tytułu, inaczej „Przelewy do osób” / „Inne wpływy”
     person = true;
-    merchant = titleCase(firstChunk);
+    merchant = titleCase(firstChunk) || "—";
     purpose = purposeOf(t.title);
     cat = purposeCat() || (t.amount > 0 ? "inc_other" : "people");
   }
@@ -585,14 +589,18 @@ function describe(t) {
   if (!cat && t.amount > 0) cat = "inc_other"; // zwrot z nieznanego sklepu
   if (!cat) cat = "unknown";
 
-  return { merchant, mkey: norm(merchant), cat, purpose, person, said: person && !!purposeCat() };
+  const mkey = norm(merchant); if (mkey === "—" && t.src === "notif" && ingFlow(t)) merchant = cap1(t.title.split(" · ")[0]); // bez nazwy, ale wiadomo, co to było
+  return { merchant, mkey, cat, purpose, person, said: person && !!purposeCat() };
 }
+
+const ingFlow = t => Object.values(t.texts || {}).some(s => FLOW_RE.test(s));
 
 let ENRICHED = [];
 function enrich() {
   classify._own = null; const types = {}, typeOf = a => types[a] ??= accType(a);
   const base = Object.values(S.txns)
     .map(t => { const e = S.edits[t.id], x = e ? { ...t, ...e, edited: true } : t; return Object.assign({}, x, classify(x), { accType: typeOf(x.account) }); });
+  if (!WIT) hintNotifs(base);
   const out = [];
   for (const t of base) {
     const parts = S.splits[t.id];
@@ -671,7 +679,7 @@ function fixedCosts() {
   const need = Math.min(3, months.length);
   const by = {};
   for (const t of ENRICHED) {
-    if (!["bills", "subs", "insurance"].includes(t.cat) || !counted(t) || t.amount >= 0 || t.currency !== "PLN") continue;
+    if (!["bills", "subs", "insurance", "loan"].includes(t.cat) || !counted(t) || t.amount >= 0 || t.currency !== "PLN") continue;
     if (ui.acc !== "all" && t.accType !== ui.acc) continue;
     const m = (by[t.mkey] ||= { key: t.mkey, name: t.merchant, cat: t.cat, last: t.date, months: new Set(), sum: 0, n: 0 });
     m.months.add(monthKey(t.date)); m.sum -= t.amount; m.n++;
@@ -739,8 +747,8 @@ function render(nav) {
   applyTheme();
   $("header").classList.toggle("hidden", ui.view === "settings" || !WIT && !ENRICHED.length || ui.page && !ui.catDetail);
 
-  const unknownCount = new Set(ENRICHED.filter(t => t.cat === "unknown" && counted(t)).map(t => t.mkey)).size;
-  const todo = unknownCount + suspects().length + manualPairs().length + anomalies().length;
+  const unknownCount = new Set(ENRICHED.filter(t => t.cat === "unknown" && counted(t)).map(inboxKey)).size;
+  const todo = unknownCount + heldNow().length + ownAsk().length + suspects().length + manualPairs().length + anomalies().length;
   const badge = $("#badge"); badge.textContent = todo; badge.classList.toggle("hidden", !todo);
 
   syncReminders(); syncWatch(); selBar();
@@ -850,7 +858,7 @@ function overview() {
   const rangeDays = ui.range ? Math.max(1, daysBetween(ui.range.from, ui.range.to < ld ? ui.range.to : ld)) : 0;
 
   const sec = {
-    budget: () => budStrip(), strip: () => showWeek ? moneyStrip() : "",
+    budget: () => budStrip(), year: () => showWeek ? yearStrip() : "", strip: () => showWeek ? moneyStrip() : "",
     week: () => `${showWeek ? `<section class="sec">
     <div class="sec-h"><h2>Ostatni tydzień <em>· ${+week[0].iso.slice(8, 10)}–${day} ${MON_SHORT[+ld.slice(5, 7) - 1]}</em></h2><span class="tot">${money(weekSum)}</span></div>
     <div class="week" style="height:${weekH}px" role="group" aria-label="Wydatki w ostatnich 7 dniach">
@@ -860,7 +868,7 @@ function overview() {
     <div class="days">${week.map(x => `<button data-day="${x.iso}" tabindex="-1">${x.wd}<b>${x.v >= 0.5 ? fmtNum(x.v) : "·"}</b></button>`).join("")}</div>
     ${dailyRef ? `<div class="reflab"><i></i>zwykle ${money(dailyRef)} dziennie</div>` : ""}
   </section>` : ""}`,
-    split: () => showWeek ? splitCard() : "", plan: () => showWeek ? planCard() : "", menu: () => planMenu(), soon: () => showWeek ? soonCard() : "", tips: () => showWeek ? tipsCard() : "",
+    split: () => showWeek ? splitCard() : "", plan: () => showWeek && !(S.bud && yearOn()) ? planCard() : "", menu: () => planMenu(), soon: () => showWeek ? soonCard() : "", tips: () => showWeek ? tipsCard() : "",
     savings: () => `${savings.length ? `<section class="sec">
     <div class="sec-h"><h2>Taniej niż zwykle</h2></div>
     <div class="chips">${savings.map(x => `<button class="chip" data-cat="${x.k}">${esc(CATS[x.k].name)} <span class="m">−${fmtNum(-x.d)} zł</span></button>`).join("")}</div>
@@ -897,10 +905,11 @@ function overview() {
     <div class="tlabs">${trend.map(x => `<span class="tlab">${MON_SHORT[+x.m.slice(5, 7) - 1]}${x.partial ? "*" : ""}</span>`).join("")}</div>
   </section>` : ""}`,
     tennis: () => byCat.tennis ? tennisCard(list) : "", fixed: () => fixedCard(),
-    smoke: () => `${smoke.length ? `<section class="sec"><div class="sec-h"><h2>Nie palę</h2><span class="tot">${money(smokeSum)}</span></div><div class="mini-sub">${smokeDays} dni · odłożone na konto oszczędnościowe</div></section>` : ""}`,
+    smoke: () => `${smoke.length ? `<button class="moneystrip" data-p="page" data-v="smoke"><span><span class="k">Nie palę</span><span class="v">${smokeDays} dni</span></span><span><span class="k">Odłożone</span><span class="v">${money(smokeSum)}</span></span>${svg("chevR")}</button>` : ""}`,
   };
   return `
   ${unknown ? `<button class="banner" data-go="inbox"><span class="q">${svg("question")}</span><span><b>${unknown.m.size}</b> ${plural(unknown.m.size, "sklep czeka", "sklepy czekają", "sklepów czeka")} na kategorię · <span class="num">${money(unknown.sum)}</span></span>${svg("chevR")}</button>` : ""}
+  ${heldNow().length ? `<button class="banner" data-go="inbox"><span class="q">${svg("question")}</span><span>Tylko z ING, bez Portfela: <b>${heldNow().length}</b>. Dodać?</span>${svg("chevR")}</button>` : ""}
   ${dupes.length ? `<button class="banner" data-go="inbox"><span class="q">${svg("question")}</span><span>${dupes.length === 1 ? "Płatność wygląda" : `<b>${dupes.length}</b> płatności wyglądają`} na podwójną · <span class="num">${money(-dupes[0][0].amount, true)}</span></span>${svg("chevR")}</button>` : ""}
   <section class="sec hero">
     ${guilloche()}
@@ -914,7 +923,7 @@ function overview() {
     ${income && (pct !== null && ui.month) ? `<div class="incline"><span>Wpływy <b>${money(income)}</b></span><span>Zostaje <b class="${income - spend < 0 ? "bad" : ""}">${money(income - spend)}</b></span></div>` : ""}
   </section>
 
-  ${monthSummary()}${backupCard()}
+  ${yearAsk()}${monthSummary()}${backupCard()}
   ${secOrder().filter(k => !S.ui.hide[k]).map(k => sec[k]()).join("")}
   `;
 }
@@ -1040,13 +1049,13 @@ function openLimit(c) {
    3. Prognoza miesiąca: wydane + mediana kategorii z 6 miesięcy na pozostałe dni. Na historii myli się wyraźnie
       mniej niż „wydane / część miesiąca”, bo jeden duży zakup nie mnoży się przez resztę miesiąca.
    ============================================================ */
-const FLEXI = { eatout: .5, shopping: .6, fun: .5, clothes: .6, home: .4, gifts: .3, other: .4, cash: .5, people: .4, sport: .4, tennis: .25, groceries: .2, fuel: .15, car: .2, subs: .3, bills: .1, unknown: .4, health: 0, insurance: 0, bank: 0 };
+const FLEXI = { eatout: .5, shopping: .6, fun: .5, clothes: .6, home: .4, gifts: .3, other: .4, cash: .5, people: .4, sport: .4, tennis: .25, groceries: .2, fuel: .15, car: .2, subs: .3, bills: .1, unknown: .4, health: 0, insurance: 0, bank: 0, loan: 0 };
 // rzadkie, większe zakupy mają wspólną pulę: jedne buty w miesiącu to nie „przekroczony sport”
 const RARE = ["shopping", "clothes", "home", "sport", "gifts", "car", "other", "fun"];
 FLEXI.rare = .5;
 const planName = c => c === "rare" ? "Rzadsze zakupy" : CATS[c].name;
 const planIco = c => c === "rare" ? `<span class="ico">${svg("box")}</span>` : ico(c);
-const FIXEDCAT = ["bills", "subs"];
+const FIXEDCAT = ["bills", "subs", "loan"];
 const TAX = /^(ZUS|URZAD SKARBOWY)/; // przychód w planie jest „na rękę”, więc ZUS i podatek firmy nie są w nim wydatkiem
 const sumBy = (list, m) => { const o = {}; for (const t of list) if (monthKey(t.date) === m) o[t.cat] = (o[t.cat] || 0) - t.amount; return o; };
 function fullMonthsBefore(cur, n) { const fd = firstDate(); return allMonths().filter(m => m < cur && !(m === monthKey(fd) && +fd.slice(8, 10) > 3)).slice(-n); }
@@ -1195,8 +1204,8 @@ function planReminders() {
 /* „Czy mnie stać?”: co dany zakup robi z planem */
 function openAfford(m = planModel()) {
   openSheet("Czy mnie stać?", "Sprawdź większy zakup, zanim zapłacisz.", `
-    <div class="field"><span>Cena (zł)</span><input class="inp" id="afAmt" type="number" inputmode="decimal" min="1" placeholder="np. 600" style="width:130px"></div>
-    <div id="afOut" style="min-height:120px;padding-top:10px"><p class="tiptext dim">Wpisz cenę, a policzę, co zostanie w planie.</p></div>`);
+    <div class="field"><span>Co</span><input class="inp" id="afName" maxlength="40" placeholder="np. słuchawki" style="width:62%"></div><div class="field"><span>Cena (zł)</span><input class="inp" id="afAmt" type="number" inputmode="decimal" min="1" placeholder="np. 600" style="width:130px"></div>
+    <div id="afOut" style="min-height:120px;padding-top:10px"><p class="tiptext dim">Wpisz cenę, a policzę, co zostanie w planie.</p></div><button class="btn ghost" data-p="waitaf">Zapisz i poczekaj 7 dni</button>`);
 }
 function affordText(price, m = planModel()) {
   const x = m.cats.find(y => y.c === "rare"), room = x ? x.target - x.now : 0, r = safeToday(m), days = Math.max(1, Math.round(price / (m.need / 30.44)));
@@ -1292,7 +1301,7 @@ function rhythm(pays) {
 }
 function upcoming(withHidden) {
   const by = {}, today = isoDay(new Date()), end = dataEnd(), out = [];
-  for (const t of ENRICHED) if (["bills", "subs", "insurance"].includes(t.cat) && t.amount < 0 && t.currency === "PLN" && !t.part && (ui.acc === "all" || withHidden || t.accType === ui.acc)) (by[t.mkey] ||= []).push(t);
+  for (const t of ENRICHED) if (["bills", "subs", "insurance", "loan"].includes(t.cat) && t.amount < 0 && t.currency === "PLN" && !t.part && (ui.acc === "all" || withHidden || t.accType === ui.acc)) (by[t.mkey] ||= []).push(t);
   for (const [key, all] of Object.entries(by)) {
     let groups = [["", all]];
     if (!rhythm(all)) { // kilka różnych opłat u jednego odbiorcy: rozdzielamy po kwocie
@@ -1369,7 +1378,7 @@ function openBill(id) {
 /* Przypomnienia na Androidzie: strona liczy terminy, telefon je pokazuje nawet przy zamkniętej aplikacji */
 function reminderList() {
   if (!S.remind?.on) return [];
-  const lead = S.remind.days ?? 1, out = planReminders();
+  const lead = S.remind.days ?? 1, out = [...yearReminders(), ...dateReminders(), ...(S.year ? [] : planReminders())];
   const word = ["dzisiaj", "jutro", "pojutrze", "za 3 dni"][lead] || `za ${lead} dni`;
   for (const b of upcoming(true)) {
     if (b.off || b.mute) continue;
@@ -1451,7 +1460,7 @@ function txRows(list) {
     <div class="txgroup">${ts.map(t => `
       <button class="tx" ${ui.sel && ui.view === "list" ? `data-p="selrow" data-a="${esc(t.parentId || t.id)}" aria-pressed="${ui.sel.has(t.parentId || t.id)}"` : `data-tx="${esc(t.parentId || t.id)}"`}>
         ${ico(t.cat)}
-        <span class="tx-name">${esc(t.merchant)}${t.pending ? `<span class="tag">oczekuje</span>` : ""}${t.accType === "business" ? `<span class="tag">firma</span>` : ""}${t.src === "manual" ? `<span class="tag">${isCashPay(t) ? "gotówka" : "ręcznie"}</span>` : ""}${t.edited ? `<span class="tag">poprawiona</span>` : ""}${t.src === "notif" ? `<span class="tag">z powiadomienia</span>` : ""}${t.src === "pdf" ? `<span class="tag">PDF</span>` : ""}${t.part ? `<span class="tag">część</span>` : ""}${t.splitParent ? `<span class="tag">podzielona</span>` : ""}</span>
+        <span class="tx-name">${esc(t.merchant)}${t.pending ? `<span class="tag">oczekuje</span>` : ""}${t.accType === "business" ? `<span class="tag">firma</span>` : ""}${t.src === "manual" ? `<span class="tag">${isCashPay(t) ? "gotówka" : "ręcznie"}</span>` : ""}${t.edited ? `<span class="tag">poprawiona</span>` : ""}${t.src === "notif" ? `<span class="tag">${t.guess ? "zgadnięta kategoria" : "z powiadomienia"}</span>` : ""}${t.src === "pdf" ? `<span class="tag">PDF</span>` : ""}${t.part ? `<span class="tag">część</span>` : ""}${t.splitParent ? `<span class="tag">podzielona</span>` : ""}</span>
         <span class="tx-amt num ${t.amount > 0 ? "plus" : ""}">${t.amount > 0 ? "+" : "−"}${money(Math.abs(t.amount), true).replace("-", "")}</span>
         <span class="tx-meta">${t.note ? `„${esc(t.note)}” · ` : ""}${esc(CATS[t.cat].name)}${t.cat === "tennis" && t.amount < 0 ? ` · ${tennisLabel(-t.amount, t.date)}` : ""} · ${t.person ? (t.purpose ? `„${esc(t.purpose)}”` : "bez tytułu") : esc(t.title.replace(/Nr karty \S+/, "").replace(/Płatność kartą \d{2}\.\d{2}\.\d{4}/, "Karta").replace(/Nr transakcji \d+/, "").replace(/Płatność BLIK \d{2}\.\d{2}\.\d{4}/, "BLIK").replace(/(https?:\/\/)?(www\.)?[a-z0-9.-]+\.(pl|com|net|eu)\S*/i, "").trim().slice(0, 70))}</span>
       </button>`).join("")}</div>`).join("");
@@ -1472,13 +1481,15 @@ function listView() {
   ${txList(list)}<div style="height:12px"></div>`;
 }
 
+const inboxKey = t => t.mkey === "—" ? "id:" + t.id : t.mkey;
 function inboxView() {
   const unknown = ENRICHED.filter(t => t.cat === "unknown" && counted(t));
   const byM = {};
-  for (const t of unknown) { (byM[t.mkey] ||= { key: t.mkey, name: t.merchant, sum: 0, n: 0, ex: t }); byM[t.mkey].sum -= t.amount; byM[t.mkey].n++; }
+  // płatności bez nazwy nie mają ze sobą nic wspólnego, więc każda dostaje kategorię osobno
+  for (const t of unknown) { const k = inboxKey(t), m = byM[k] ||= { key: k, name: k === t.mkey ? t.merchant : "Bez nazwy", sum: 0, n: 0, ex: t, hint: k === t.mkey ? null : amountHint(t) }; m.sum -= t.amount; m.n++; }
   const ms = Object.values(byM).sort((a, b) => b.sum - a.sum);
   const quick = WIT ? ["groceries", "cosm", "cigs", "eatout", "transport", "clothes", "health", "parents", "other"].filter(hasCat) : ["groceries", "eatout", "fun", "sport", "car", "home", "health", "shopping", "people", "other"].filter(hasCat);
-  const dups = suspectCard() + checkCard();
+  const dups = heldCard() + ownCard() + suspectCard() + checkCard();
   if (!ms.length && dups) return dups;
   if (!ms.length) return `<div class="card empty" style="margin-top:14px">Wszystko ma kategorię.<br><span class="note">Nowe, nieznane sklepy pojawią się tutaj po kolejnym imporcie.</span></div>`;
   return `${dups}<p class="note" style="margin:${dups ? 16 : 4}px 4px 10px">Tych sklepów nie rozpoznałem. Stuknij nazwę, żeby zobaczyć konkretną transakcję, albo od razu wybierz kategorię: każda kolejna płatność w tym miejscu przypisze się sama.</p>
@@ -1488,8 +1499,8 @@ function inboxView() {
         <div class="ibx-head"><span class="ibx-name">${esc(m.name)}</span><span class="num" style="font-weight:600">${money(m.sum, true)}</span></div>
         <div class="ibx-meta">${m.n}× · ostatnio ${m.ex.date.slice(8,10)}.${m.ex.date.slice(5,7)} · ${m.n === 1 ? "stuknij, żeby otworzyć transakcję" : (ui.ibxOpen === m.key ? "stuknij, żeby zwinąć" : "stuknij, żeby zobaczyć transakcje")}</div>
       </button>
-      ${ui.ibxOpen === m.key ? `<div class="ibx-list">${txList(unknown.filter(t => t.mkey === m.key))}</div>` : ""}
-      <div class="choices">${quick.map(c => `<button class="choice" data-assign="${esc(m.key)}" data-c="${c}">${svg(CATS[c].icon)}${CATS[c].name}</button>`).join("")}
+      ${ui.ibxOpen === m.key ? `<div class="ibx-list">${txList(unknown.filter(t => inboxKey(t) === m.key))}</div>` : ""}
+      ${m.hint ? `<p class="tiptext dim" style="margin:4px 0">Taka sama kwota to dotąd zawsze: ${esc(CATS[m.hint].name)}.</p>` : ""}<div class="choices">${(m.hint ? [m.hint, ...quick.filter(c => c !== m.hint)] : quick).map(c => `<button class="choice" data-assign="${esc(m.key)}" data-c="${c}">${svg(CATS[c].icon)}${CATS[c].name}</button>`).join("")}
         <button class="choice" data-tx="${esc(m.ex.id)}">Inna…</button></div>
     </div>`).join("")}</div>`;
 }
@@ -1529,13 +1540,15 @@ function dedupeTier(isPrimary, isSecondary) {
     if (!isSecondary(t)) continue;
     const list = pool[t.amount.toFixed(2)]; if (!list) continue;
     const acc = accNumber(t.account);
-    const fits = x => exact ? x.date === t.date : near(x.date, t.date);
+    // bank księguje płatność w dniu powiadomienia albo później; wcześniejsza taka sama kwota (np. codzienny przelew) to co innego. Po północy data bywa z poprzedniego dnia
+    const late = t.src === "notif" && new Date(t.notifTime).getHours() >= 6, fits = x => exact ? x.date === t.date : near(x.date, t.date) && !(late && x.date < t.date);
     let i = list.findIndex(x => fits(x) && acc && x.acc === acc);
     if (i < 0 && !acc) i = list.findIndex(fits);
     if (i >= 0) {
       const keep = list.splice(i, 1)[0].id;
       // kategoria i notatka nadane wpisowi z powiadomienia przechodzą na wpis z CSV
       if (S.txCat[id] && !S.txCat[keep]) S.txCat[keep] = S.txCat[id];
+      for (const m of [S.owed, S.asked]) if (m[id]) { m[keep] ??= m[id]; delete m[id]; }
       if (S.notes[id] && !S.notes[keep]) S.notes[keep] = S.notes[id];
       if (S.splits[id] && !S.splits[keep]) S.splits[keep] = S.splits[id];
       delete S.txCat[id]; delete S.notes[id]; delete S.splits[id]; delete S.edits[id]; delete S.txns[id];
@@ -1552,25 +1565,39 @@ const IOS = !NATIVE && /iPhone|iPad|iPod/.test(navigator.userAgent);
 function focusField(sel) { if (IOS) $(sel)?.focus({ preventScroll: true }); else setTimeout(() => $(sel)?.focus(), 250); }
 const WALLET_PKG = /walletnfcrel/;
 const NOTIF_ACC = "Z powiadomień", NOTIF_ACC_BIZ = "Z powiadomień (firma)";
-const MONEY_RE = /([+\-−–]\s*)?(\d{1,3}(?:[ \u00a0.]\d{3})+|\d+)[,.](\d{2})\s*(?:zł|zl|PLN)(?![A-Za-z])|(?:PLN|zł)\s*([+\-−–]\s*)?(\d{1,3}(?:[ \u00a0.]\d{3})+|\d+)[,.](\d{2})/i;
+const MONEY_RE = /([+\-−–]\s*)?(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)[,.](\d{2})\s*(?:zł|zl|PLN)(?![A-Za-z])|(?:PLN|zł)\s*([+\-−–]\s*)?(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)[,.](\d{2})/i;
+const MONEY_ALL = new RegExp(MONEY_RE.source, "gi");
+// pierwsza kwota, która nie jest saldem ani limitem
 function moneyIn(text) {
-  const m = text.match(MONEY_RE); if (!m) return null;
-  const whole = (m[2] || m[5]).replace(/[ \u00a0.]/g, ""), cents = m[3] || m[6], sign = (m[1] || m[4] || "").trim();
+  const l = [...text.matchAll(MONEY_ALL)], m = l.find(x => !/(SALDO|DOSTEPN\w*( SRODKI)?|POZOSTALO|LIMIT)[^0-9]{0,25}$/.test(norm(text.slice(0, x.index)))) || l[0]; if (!m) return null;
+  const whole = (m[2] || m[5]).replace(/[ \u00a0\u202f.]/g, ""), cents = m[3] || m[6], sign = (m[1] || m[4] || "").trim();
   return { value: parseFloat(whole + "." + cents), sign: sign === "+" ? "+" : sign ? "-" : "", raw: m[0] };
 }
-const NOTIF_NOISE = /^(PLATNOSC|TRANSAKCJA|ZAPLACONO|WYDANO|OBCIAZENIE|KARTA|KARTA DEBETOWA|BLIK|MOJE ING|ING|ING BANK SLASKI|GOOGLE PAY|PORTFEL|PORTFEL GOOGLE|GOOGLE WALLET|NOWA TRANSAKCJA|POWIADOMIENIE|PRZELEW|WPLYW|SALDO|KONTO|RACHUNEK|DOSTEPNE SRODKI)\b/;
+const NOTIF_NOISE = /^(PLATNOSC|TRANSAKCJA|ZAPLACONO|WYDANO|OBCIAZENIE|KARTA|KARTA DEBETOWA|BLIK|MOJE ING|ING|ING BANK SLASKI|GOOGLE PAY|PORTFEL|PORTFEL GOOGLE|GOOGLE WALLET|NOWA TRANSAKCJA|POWIADOMIENIE|PRZELEW|WPLYW|SALDO|KONTO|RACHUNEK|DOSTEPNE SRODKI|KWOTA|W KWOCIE|NA KWOTE|VISA|MASTERCARD)\b/;
+/* ING pisze: „100,00 PLN więcej na Twoim koncie - KONTO Mobi - przelew na telefon BLIK”. „Więcej” i „mniej” mówią wprost,
+   w którą stronę poszły pieniądze; dalej jest nazwa konta (taka jak w pliku CSV), a po niej opis. */
+const FLOW_RE = /(więcej|mniej)\s+na\s+(?:twoim\s+|twojej\s+)?(?:koncie|rachunku|karcie)(?![a-ząćęłńóśźż])\s*(?:[-–—:]\s*(.+))?/i;
+const FLOW_WORDS = /^(?:(?:przelew(?:u|y)?|płatność|płatności|transakcja|transakcji|operacja|zakup|kartą|karty|karta|blik|na telefon|przychodzący|wychodzący|natychmiastowy|ekspresowy|własny|wewnętrzny|krajowy|internetowy|internetowa|zbliżeniowa|zlecenie stałe|wypłata|wpłata|gotówki|z bankomatu|w bankomacie|we wpłatomacie|wykonany|wykonana|zrealizowany|zaksięgowany)(?=[\s.,:]|$)[\s.,:]*)+/i;
+function bankFlow(text) {
+  const m = String(text || "").replace(/\s*\n\s*/g, " - ").match(FLOW_RE); if (!m) return null;
+  const parts = (m[2] || "").split(/\s+[-–—]\s+/).map(s => s.trim().replace(/\.$/, "")).filter(Boolean), isAcc = parts.length > 1 || /^(OTWARTE )?(KONTO|RACHUNEK)\b/.test(norm(parts[0] || "")) || !!S.accounts[parts[0]];
+  const acc = isAcc ? parts.shift() || "" : ""; let name = "";
+  for (const p of parts) { const c = p.replace(MONEY_ALL, " ").replace(FLOW_WORDS, "").replace(/^(?:od|do|dla|w|we|u|na rzecz)\s+/i, "").replace(/\+?\d[\d *x]{6,}/g, " ").replace(/\s+/g, " ").trim(); if (/[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]{3}/.test(c)) { name = c.slice(0, 60); break; } }
+  return { plus: m[1].toLowerCase() === "więcej", acc, reason: parts.join(" - ").slice(0, 200), name };
+}
 function merchantFrom(n, plus) {
-  const lines = [n.title, n.text, n.sub].filter(Boolean).join("\n");
-  const cut = s => s.replace(new RegExp(MONEY_RE.source, "gi"), " ").replace(/\b\d{1,2}[.\-\/]\d{1,2}(?:[.\-\/]\d{2,4})?\b/g, " ")
+  // kwoty znikają przed cięciem na kawałki: inaczej przecinek w „102,00 PLN” zostawia „00 PLN …” jako nazwę
+  const lines = [n.title, n.text, n.sub].filter(Boolean).join("\n").replace(MONEY_ALL, " ");
+  const cut = s => s.replace(MONEY_ALL, " ").replace(/\b\d{1,2}[.\-\/]\d{1,2}(?:[.\-\/]\d{2,4})?\b/g, " ")
     .replace(/(?:\*|x|•|\.){2,}\s*\d{2,4}/gi, " ").replace(/\b(?:nr|numer)\s*\S+/gi, " ").replace(/\s+/g, " ").replace(/^[\s,.:;\-–]+|[\s,.:;\-–]+$/g, "").trim();
   // Portfel Google: tytuł to zwykle nazwa sklepu
   if (WALLET_PKG.test(n.pkg)) { const t = cut(n.title || ""); if (t && !NOTIF_NOISE.test(norm(t))) return t; }
   // „w Biedronka”, „u Kowalski”, „Odbiorca: …”, przy wpływie „od …”
-  const marker = plus ? /(?:^|[\s,(])(?:od|nadawca|zleceniodawca)\s*:?\s+([^\n,;·|]+)/i : /(?:^|[\s,(])(?:w|u|we|dla|odbiorca|kontrahent|sklep|akceptant|miejsce)\s*:?\s+([^\n,;·|]+)/i;
+  const marker = plus ? /(?:^|[\s,(])(?:od|nadawca|zleceniodawca)\s*:?\s+([^\n,;·|]+)/i : /(?:^|[\s,(])(?:(?:w|u|we|dla|odbiorca|kontrahent|akceptant)\s*:?|(?:sklep|miejsce)\s*:)\s+([^\n,;·|]+)/i;
   const mm = lines.match(marker);
   if (mm) { const c = cut(mm[1]); if (c.length >= 2 && !/^(KWOCIE|KWOTE|DNIU|PLN|ZL|MOJE|APLIKACJI|KRAJU|INTERNECIE|SKLEPIE INTERNETOWYM)/.test(norm(c))) return c.slice(0, 60); }
   // inaczej: pierwszy kawałek tekstu, który nie jest kwotą, datą ani ogólnikiem
-  for (const seg of lines.split(/[\n,;·|]+/)) {
+  for (const seg of lines.split(/[\n,;·|•]+/)) {
     const c = cut(seg); const nc = norm(c);
     if (c.length < 3 || !/[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]{3}/.test(c) || NOTIF_NOISE.test(nc) || nc === norm(n.app)) continue;
     return c.slice(0, 60);
@@ -1579,19 +1606,26 @@ function merchantFrom(n, plus) {
 }
 function parseNotif(n) {
   const raw = [n.title, n.text, n.sub].filter(Boolean).join("\n");
-  const h = norm(raw);
+  const h = norm(raw), flow = WALLET_PKG.test(n.pkg) ? null : bankFlow(n.text) || bankFlow(n.title);
+  // „więcej/mniej na koncie” znaczy, że pieniądze już się ruszyły, więc to nie reklama ani prośba o zgodę
+  if (flow) {
+    const m = moneyIn(raw); if (!m || !(m.value > 0)) return { skip: "brak kwoty" };
+    const r = norm(flow.reason), kind = /WYPLA[TC]\w* GOTOWK|BANKOMAT/.test(r) && !flow.plus ? "WYPŁATA GOTÓWKI" : /WPLATOMAT|WPLATA GOTOWK/.test(r) ? "WPŁATA GOTÓWKI" : /BLIK/.test(r) ? "BLIK" : /PRZELEW|ZLECENIE STALE/.test(r) ? "PRZELEW" : flow.plus ? "WPŁYW" : "PŁATNOŚĆ KARTĄ";
+    return { amount: m.value, plus: flow.plus, merchant: flow.name, title: flow.reason || cap1(kind.toLowerCase()), raw: rawNote(raw), kind, acc: flow.acc, flow: true, biz: flow.acc ? accType(flow.acc) === "business" : /FIRM|BIZNES/.test(h) };
+  }
   if (/ODRZUC|NIEUDAN|ODMOW|ANULOW|NIE POWIODL|NIEWYSTARCZ|ZABLOKOWAN|WYCOFAN/.test(h)) return { skip: "odrzucona albo anulowana" };
   if (/POTWIERDZ|AUTORYZ|\bKOD\b|KODEM|ZALOGUJ|LOGOWANI|ZATWIERDZ|CZEKA NA/.test(h) && !/ZAPLACON|ZAKSIEGOW|WYKONAN|ZREALIZOWAN/.test(h)) return { skip: "prośba o potwierdzenie, nie płatność" };
   if (/LIMIT|PROMOCJ|OFERT|RATY|KREDYT GOTOWK|ZYSKAJ|ZAPROS|NAGROD/.test(h) && !/PLATNOSC|ZAPLAC|WPLYW|OBCIAZ|TRANSAKCJ/.test(h)) return { skip: "reklama albo informacja" };
   const m = moneyIn(raw); if (!m || !(m.value > 0)) return { skip: "brak kwoty" };
-  let plus = /WPLYW|WPLYNEL|WPLYNAL|WPLYNELO|OTRZYMAL|PRZYCHODZ|UZNAN|ZASILEN|ZWROT|PRZELEW OD|DOSTAL|ZAKSIEGOWANO WPLAT/.test(h);
+  let plus = /WPLYW|WPLYNEL|WPLYNAL|WPLYNELO|OTRZYMAL|PRZYCHODZ|UZNAN|ZASILEN|ZWROT|PRZELEW OD|DOSTAL|ZAKSIEGOWANO WPLAT|WIECEJ NA/.test(h);
   if (m.sign === "+") plus = true;
   if (m.sign === "-") plus = false;
   if (WALLET_PKG.test(n.pkg) && !/ZWROT/.test(h)) plus = false;
   const atm = !plus && /BANKOMAT|WYPLA[TC]\w* GOTOWK/.test(h);
   const kind = atm ? "WYPŁATA GOTÓWKI" : /BLIK/.test(h) ? "BLIK" : /PRZELEW/.test(h) ? "PRZELEW" : /WPLATOMAT|WPLATA GOTOWK/.test(h) ? "WPŁATA GOTÓWKI" : !plus && /WYPLA[TC]|BANKOMAT/.test(h) ? "WYPŁATA GOTÓWKI" : "PŁATNOŚĆ KARTĄ";
-  return { amount: m.value, plus, merchant: merchantFrom(n, plus), title: raw.replace(/\s*\n\s*/g, " · ").slice(0, 200), kind, biz: /FIRM|BIZNES|DIRECT/.test(h) };
+  return { amount: m.value, plus, merchant: merchantFrom(n, plus), title: rawNote(raw), raw: rawNote(raw), kind, biz: /FIRM|BIZNES|DIRECT/.test(h) };
 }
+const rawNote = raw => raw.replace(/\s*\n\s*/g, " · ").slice(0, 300);
 const pkgsOf = t => t.texts ? Object.keys(t.texts) : t.pkgs || [];
 const gapOf = (a, b) => Math.abs((a.notifTime || 0) - (b.notifTime || 0));
 const NAME_NOISE = /^(SKLEP|MARKET|SUPERMARKET|POLSKA|SPOLKA|SKLEPY|PLATNOSC|KARTA|APTEKA|STACJA|PALIW|RESTAURACJA)$/;
@@ -1602,10 +1636,15 @@ function sameShop(a, b) {
   const wb = new Set(words(b));
   return words(a).some(w => wb.has(w));
 }
+const isWal = t => pkgsOf(t).some(p => WALLET_PKG.test(p));
+// Portfel zna tylko karty, więc przelew albo bankomat z ING na tę samą kwotę to coś innego
+const mayMatch = (a, b) => { const move = t => !isWal(t) && /PRZELEW|WYPLATA GOTOWKI|ZLECENIE STALE/.test(norm(t.details + " " + t.title)); return !(isWal(a) && move(b) || isWal(b) && move(a)); };
+// odświeżone powiadomienie: ta sama aplikacja i kwota w ciągu 15 minut, a jedna treść zawiera drugą
+const sameNote = (t, pkg, raw, amount, time) => { const was = t.texts?.[pkg]; return !!was && Math.abs(t.amount - amount) < .005 && Math.abs((t.notifTime || 0) - time) < 15 * 60e3 && (was.includes(raw) || raw.includes(was)); };
 /* Portfel i ING opisują jedną płatność osobno. Łączymy tylko wpisy z RÓŻNYCH aplikacji: w ciągu 15 minut zawsze,
    do doby tylko gdy zgadza się sklep. Dwa wpisy z tej samej aplikacji mogą być dwiema płatnościami: o te pytamy. */
 function findTwin(tx, list = Object.values(S.txns)) {
-  return list.filter(t => t !== tx && t.src === "notif" && Math.abs(t.amount - tx.amount) < 0.005 && !pkgsOf(t).some(p => pkgsOf(tx).includes(p)))
+  return list.filter(t => t !== tx && t.src === "notif" && Math.abs(t.amount - tx.amount) < 0.005 && !pkgsOf(t).some(p => pkgsOf(tx).includes(p)) && mayMatch(t, tx))
     .map(t => ({ t, gap: gapOf(t, tx), shop: sameShop(t, tx) }))
     .filter(x => x.gap < 15 * 60e3 || x.shop && x.gap < 864e5)
     .sort((x, y) => y.shop - x.shop || x.gap - y.gap)[0]?.t;
@@ -1640,10 +1679,10 @@ function mergeNotifs() {
 }
 // ta sama kwota w tym samym sklepie w ciągu doby, a nie wiadomo na pewno: decyduje użytkownik
 function suspects() {
-  const ns = Object.values(S.txns).filter(t => t.src === "notif" && t.amount < 0).sort((x, y) => x.notifTime - y.notifTime), out = [], used = new Set();
+  const ns = Object.values(S.txns).filter(t => t.src === "notif" && !t.pair).sort((x, y) => x.notifTime - y.notifTime), out = [], used = new Set();
   ns.forEach((t, i) => {
     if (used.has(t.id)) return;
-    const u = ns.slice(i + 1).find(x => !used.has(x.id) && !(x.noMerge && t.noMerge) && Math.abs(x.amount - t.amount) < 0.005 && gapOf(x, t) < 864e5 && sameShop(x, t));
+    const u = ns.slice(i + 1).find(x => !used.has(x.id) && !(x.noMerge && t.noMerge) && Math.abs(x.amount - t.amount) < 0.005 && gapOf(x, t) < (t.amount > 0 ? 15 * 60e3 : 864e5) && mayMatch(x, t) && sameShop(x, t)); // dwa wpływy tego samego dnia to zwykle dwie osoby
     if (u) { out.push([t, u]); used.add(t.id); used.add(u.id); }
   });
   return out;
@@ -1652,19 +1691,42 @@ const clock = t => new Date(t.notifTime).toLocaleTimeString("pl-PL", { hour: "2-
 function suspectCard() {
   const l = suspects(); if (!l.length) return "";
   return `<div class="card"><h2>Czy to ta sama płatność?</h2>
-    ${l.map(([a, b]) => `<div class="dup"><div class="ibx-head"><span class="ibx-name">${esc(classify(a).merchant)}</span><span class="num" style="font-weight:600">2 × ${money(-a.amount, true)}</span></div>
+    ${l.map(([a, b]) => `<div class="dup"><div class="ibx-head"><span class="ibx-name">${esc(classify(a).merchant)}</span><span class="num" style="font-weight:600">2 × ${money(Math.abs(a.amount), true)}</span></div>
       <div class="ibx-meta">${dayLabel(a.date)}, ${clock(a)} i ${a.date === b.date ? "" : dayLabel(b.date) + ", "}${clock(b)}</div>
       <div class="two"><button class="btn" data-dup="${esc(a.id)}|${esc(b.id)}">Tak, połącz</button><button class="btn ghost" data-notdup="${esc(a.id)}|${esc(b.id)}">Nie, to dwie</button></div></div>`).join("")}</div>`;
+}
+/* Portfel Google jest głównym źródłem płatności kartą. Kartę zgłoszoną tylko przez ING trzymamy w S.held i po 20 minutach pytamy,
+   czy ją dodać: tak nic nie wchodzi podwójnie ani omyłkowo, ale też nic nie ginie (karta fizyczna, zakupy w sieci).
+   Zanim Portfel przyśle pierwszą płatność, ING działa jak dotąd. BLIK, przelewy, wpływy i bankomat zna tylko ING, więc wchodzą od razu. */
+const HOLD = 20 * 60e3;
+const walletSeen = () => S.walletAt || Math.max(0, ...Object.values(S.txns).filter(t => t.src === "notif" && pkgsOf(t).some(p => WALLET_PKG.test(p))).map(t => t.notifTime || 0));
+const walletFirst = () => S.srcMain === "wallet" && walletSeen() > Date.now() - 45 * 864e5;
+const heldTwin = tx => Object.values(S.held).filter(t => mayMatch(t, tx)).map(t => ({ t, gap: gapOf(t, tx) })).filter(x => Math.abs(x.t.amount - tx.amount) < .005 && (x.gap < 15 * 60e3 || x.gap < 864e5 && sameShop(x.t, tx))).sort((a, b) => a.gap - b.gap)[0]?.t;
+// czekające bez tych, które są już w pliku z banku
+function heldNow() {
+  const l = Object.values(S.held); if (!l.length) return l; const file = Object.values(S.txns).filter(t => !SECONDARY.has(t.src) && t.src !== "manual");
+  return l.filter(t => Date.now() - t.notifTime > HOLD && !file.some(f => { const d = (Date.parse(f.date) - Date.parse(t.date)) / 864e5; return Math.abs(f.amount - t.amount) < .005 && d >= 0 && d <= 2; })).sort((a, b) => b.notifTime - a.notifTime);
+}
+function heldCard() {
+  const l = heldNow(); if (!l.length) return "";
+  return `<div class="card"><h2>Tylko z ING, bez Portfela</h2><p class="tiptext dim">Płatność kartą albo pomyłka banku. Dodaj, jeśli naprawdę zapłaciłeś.</p>${l.slice(0, 20).map(t => `<div class="dup"><div class="ibx-head"><span class="ibx-name">${esc(t.contractor || "Bez nazwy")}</span><span class="num" style="font-weight:600">${money(-t.amount, true)}</span></div><div class="ibx-meta">${dayLabel(t.date)}, ${clock(t)}</div><p class="tiptext dim">${esc(t.title.slice(0, 120))}</p><div class="two"><button class="btn" data-p="held" data-a="${esc(t.id)}" data-v="1">Dodaj</button><button class="btn ghost" data-p="held" data-a="${esc(t.id)}" data-v="">Pomiń</button></div></div>`).join("")}</div>`;
 }
 function ingestNotif(n) {
   const log = { t: n.time, app: n.app || n.pkg, text: [n.title, n.text].filter(Boolean).join(" · ").slice(0, 240) };
   S.notifLog = [log, ...(S.notifLog || [])].slice(0, 40);
   const p = parseNotif(n);
   if (p.skip) { log.res = "pominięte: " + p.skip; return null; }
+  const wal = WALLET_PKG.test(n.pkg), ing = /^pl\.ing\./.test(n.pkg); if (wal) S.walletAt = Math.max(S.walletAt || 0, n.time);
+  if (ing && S.srcMain === "only") { log.res = "pominięte: ING wyłączone w ustawieniach"; return null; }
   const amount = +(p.plus ? p.amount : -p.amount).toFixed(2);
   const date = isoDay(new Date(n.time));
-  // odświeżone powiadomienie: ta sama aplikacja, treść i kwota
-  if (Object.values(S.txns).some(t => t.src === "notif" && Math.abs(t.amount - amount) < 0.005 && Math.abs((t.notifTime || 0) - n.time) < 15 * 60e3 && t.texts?.[n.pkg] === p.title)) { log.res = "powtórka tego samego powiadomienia"; return null; }
+  const again = [...Object.values(S.txns), ...Object.values(S.held)].find(t => t.src === "notif" && sameNote(t, n.pkg, p.raw, amount, n.time));
+  if (again) {
+    // pełniejsza treść uzupełnia nazwę i konto
+    if (p.raw.length > again.texts[n.pkg].length) { again.texts[n.pkg] = p.raw; if (!isWal(again)) { again.title = p.title; again.details = p.kind; } if (p.acc) again.acc = p.acc; if (!again.contractor && p.merchant) again.contractor = again.rawContractor = p.merchant; }
+    log.res = "powtórka tego samego powiadomienia"; return null;
+  }
+  if (Object.values(S.trash).some(x => x.t.src === "notif" && sameNote(x.t, n.pkg, p.raw, amount, n.time))) { log.res = "ten wpis jest w koszu"; return null; }
   // wczorajsza płatność na tę samą kwotę to nie ta sama: w pliku data jest taka jak w powiadomieniu albo późniejsza
   const near = (a, b) => { const d = Date.parse(a) - Date.parse(b); return d >= 0 && d <= 2 * 864e5; };
   if (Object.values(S.txns).some(t => !SECONDARY.has(t.src) && t.src !== "manual" && Math.abs(t.amount - amount) < 0.005 && near(t.date, date))) { log.res = "już jest z pliku z banku"; return null; }
@@ -1672,14 +1734,61 @@ function ingestNotif(n) {
   S.accounts[acc] ||= { number: "", type: p.biz ? "business" : "personal" };
   const id = "n" + Math.round(n.time).toString(36) + Math.random().toString(36).slice(2, 6);
   const name = p.merchant || "";
-  const tx = { id, src: "notif", notifTime: n.time, pkgs: [n.pkg], texts: { [n.pkg]: p.title }, contractorFromWallet: WALLET_PKG.test(n.pkg) && !!name, date, bookDate: date,
+  const tx = { id, src: "notif", notifTime: n.time, pkgs: [n.pkg], texts: { [n.pkg]: p.raw }, ...(p.acc ? { acc: p.acc } : {}), contractorFromWallet: WALLET_PKG.test(n.pkg) && !!name, date, bookDate: date,
     contractor: name, rawContractor: name, title: p.title, cpAccount: "", details: p.kind, txnNo: "", amount, currency: "PLN", account: acc, balance: "", pending: false };
+  // codzienny przelew na własne oszczędności: ING nie podaje tytułu, więc poznajemy go po kwocie i braku obcej nazwy
+  const q = smokeInfo(); if (ing && q?.on && p.kind === "PRZELEW" && Math.abs(p.amount - q.day) < .005 && (!name || /OSZCZ/.test(norm(name)) || S.owner && norm(name).includes(norm(S.owner).split(" ")[0]))) tx.title += " · za nie palenie";
   // ta sama płatność z drugiej aplikacji: bank potrafi odezwać się dużo później niż Portfel
   const twin = findTwin(tx);
   if (twin) { absorb(twin, tx); log.res = "to samo co wcześniej (połączone w jeden wpis)"; return null; }
+  if (ing && walletFirst() && !p.plus && p.kind === "PŁATNOŚĆ KARTĄ") {
+    S.held[id] = tx; log.res = "czeka na Portfel Google"; return null;
+  }
   S.txns[id] = tx;
+  const h = wal && heldTwin(tx); if (h) { delete S.held[h.id]; absorb(tx, h); }
   log.res = `dodane: ${p.plus ? "+" : "−"}${p.amount.toFixed(2).replace(".", ",")} zł${name ? " · " + name : ""}`;
   return S.txns[id];
+}
+/* Przelew własny widać w ING jako dwa powiadomienia: „mniej” na jednym koncie i „więcej” na drugim. Łączymy je w parę, gdy kwota jest ta sama,
+   konta różne i dzieli je najwyżej 10 minut. Para nie jest wydatkiem ani wpływem. Karta, BLIK i przelew z cudzym nazwiskiem do pary nie wchodzą. */
+const maybeOwn = t => t.src === "notif" && !isWal(t) && t.acc && !/KART|BLIK|BANKOMAT|GOTOWK/.test(norm(t.title.replace(/Płatność kartą/, ""))) && (!t.contractor || !!S.owner && norm(S.owner).split(" ").some(w => w.length > 3 && norm(t.contractor).includes(w)));
+function markOwn() {
+  const l = [...Object.values(S.txns), ...Object.values(S.held)].filter(t => !t.pair && maybeOwn(t)), used = new Set(); let n = 0;
+  for (const a of l.filter(t => t.amount < 0)) {
+    const b = l.filter(t => t.amount > 0 && !used.has(t.id) && Math.abs(t.amount + a.amount) < .005 && norm(t.acc) !== norm(a.acc) && gapOf(a, t) <= 10 * 60e3).sort((x, y) => gapOf(a, x) - gapOf(a, y))[0]; if (!b) continue;
+    used.add(b.id); a.pair = b.id; b.pair = a.id; n++; for (const t of [a, b]) if (S.held[t.id]) { S.txns[t.id] = t; delete S.held[t.id]; }
+  }
+  return n;
+}
+// druga strona bez powiadomienia (np. konto oszczędnościowe): bank nie mówi, dokąd poszły pieniądze, więc pytamy
+const ownAsk = () => { const from = addDays(isoDay(new Date()), -45); return ENRICHED.filter(t => t.src === "notif" && !t.part && !t.pair && t.mkey === "—" && t.date >= from && t.details === "PRZELEW" && !/TELEFON/.test(norm(t.title)) && ["people", "inc_other"].includes(t.cat) && !S.txCat[t.id]); };
+function ownCard() {
+  const l = ownAsk(); if (!l.length) return "";
+  return `<div class="card"><h2>Przelew własny czy do kogoś?</h2><p class="tiptext dim">Bank nie podał nazwiska. Przelew między swoimi kontami nie liczy się jako wydatek ani wpływ.</p>${l.slice(0, 20).map(t => `<div class="dup"><div class="ibx-head"><span class="ibx-name">${t.amount < 0 ? "Wyszło z konta" : "Przyszło na konto"}</span><span class="num" style="font-weight:600">${money(Math.abs(t.amount), true)}</span></div><div class="ibx-meta">${dayLabel(t.date)}, ${clock(t)}${t.acc ? ` · ${esc(t.acc)}` : ""}</div><div class="two"><button class="btn" data-p="ownset" data-a="${esc(t.id)}" data-v="transfer">${t.amount < 0 ? "Na własne konto" : "Z własnego konta"}</button><button class="btn ghost" data-p="ownset" data-a="${esc(t.id)}" data-v="${t.amount < 0 ? "people" : "inc_other"}">${t.amount < 0 ? "Do kogoś" : "Od kogoś"}</button></div></div>`).join("")}</div>`;
+}
+ACT.ownset = d => { S.txCat[d.a] = d.v; save(); render(); toast(d.v === "transfer" ? "Przelew własny, poza wydatkami" : "Zapisane", () => { delete S.txCat[d.a]; save(); render(); }); };
+
+/* Naprawa wpisów sprzed wersji 2.2: „więcej na Twoim koncie” było zapisane jako wydatek, a nazwa zaczynała się od groszy („00 PLN …”).
+   Pełna treść powiadomienia jest w texts, więc czytamy ją jeszcze raz. Kategorie, notatki i kwoty poprawione ręcznie zostają. */
+const BADNAME = /^\d{2} (PLN|ZL)( |$)/;
+function fixNotifs() {
+  const ingOf = o => { const k = Object.keys(o.texts || {}).find(k => !WALLET_PKG.test(k)); return k ? [k, o.texts[k]] : null; };
+  const read = o => { const e = ingOf(o); if (!e) return null; const i = e[1].indexOf(" · "), p = parseNotif({ pkg: e[0], title: i < 0 ? "" : e[1].slice(0, i), text: i < 0 ? e[1] : e[1].slice(i + 3) }); return p.skip ? null : p; };
+  const clean = (o, p, name) => { const bad = BADNAME.test(norm(o.contractor)); if (bad) o.contractor = o.rawContractor = name || p.merchant; if (p.flow) { o.title = p.title + (/ · za nie palenie$/.test(o.title || "") ? " · za nie palenie" : ""); if (p.acc) o.acc = p.acc; } return bad || p.flow; };
+  const notifs = () => [...Object.values(S.txns), ...Object.values(S.held)].filter(t => t.src === "notif"); let n = 0;
+  // wpływ sklejony z płatnością z Portfela na tę samą kwotę: to dwie różne rzeczy
+  for (const t of notifs()) if (t.merged && t.amount < 0) { const p = read(t); if (p?.flow && p.plus) { const ids = [t.id, ...t.merged.map(x => x.id)]; unmerge(t.id); for (const id of ids) if (S.txns[id]) delete S.txns[id].noMerge; } }
+  for (const t of notifs()) {
+    const p = read(t); if (!p) continue; const bad = BADNAME.test(norm(t.contractor)); if (!p.flow && !bad) continue;
+    const key = classify(t).mkey, flip = p.flow && p.plus !== t.amount > 0;
+    if (bad && S.merchantCat[key]) S.txCat[t.id] ??= S.merchantCat[key]; // kategoria wisiała na złej nazwie
+    if (flip) { t.amount = -t.amount; if (S.edits[t.id]?.amount) S.edits[t.id].amount *= -1; if (["people", "unknown"].includes(S.txCat[t.id])) delete S.txCat[t.id]; if (t.amount > 0) delete S.owed[t.id]; }
+    clean(t, p, bad && S.merchantName[key]); if (p.flow && !isWal(t)) { t.details = p.kind; t.account = p.biz ? NOTIF_ACC_BIZ : NOTIF_ACC; S.accounts[t.account] ||= { number: "", type: p.biz ? "business" : "personal" }; }
+    for (const o of [t.before, ...(t.merged || [])]) { const q = o && read(o); if (q) clean(o, q); }
+    if (bad || flip) n++;
+  }
+  for (const m of [S.merchantCat, S.merchantName]) for (const k of Object.keys(m)) if (BADNAME.test(k)) delete m[k];
+  dedupeBank(); markOwn(); mergeNotifs(); return n;
 }
 function pullNotifications() {
   if (!NATIVE) return;
@@ -1688,7 +1797,8 @@ function pullNotifications() {
   if (!list.length) { if (ui.view === "settings" && !$("#sheet.open")) render(); return; }
   const added = [];
   for (const n of list.sort((a, b) => a.time - b.time)) { if (n.pkg === T4U) { ingestGame(n); continue; } const t = ingestNotif(n); if (t) added.push(t); }
-  matchMoves(); save(); render(); syncWatch(true); checkOver();
+  for (const [id, t] of Object.entries(S.held)) if (Date.now() - t.notifTime > 60 * 864e5) delete S.held[id];
+  matchMoves(); markOwn(); save(); render(); syncWatch(true); checkOver();
   if (added.length) {
     buzz();
     const t = added[added.length - 1];
@@ -1709,6 +1819,10 @@ window.FH_native = {
   notifPerm(ok) { render(); toast(ok ? "Przypomnienia włączone" : "Bez zgody Androida przypomnienia nie przyjdą"); },
   saved(ok) { if (ok) { S.lastBackup = Date.now(); save(); if (ui.view === "overview") render(); } toast(ok ? "Kopia zapisana w pliku" : "Nie zapisano kopii"); },
 };
+function srcMainRow() {
+  const at = walletSeen(), why = { wallet: at ? "Karta wchodzi z Portfela. Gdy zgłosi ją tylko ING, zapytam w „Do sprawdzenia”. BLIK, przelewy i wpływy biorę z ING, bo Portfel ich nie widzi." : "Gdy Portfel przyśle pierwszą płatność, będzie głównym źródłem. Do tego czasu karty biorę też z ING.", both: "Płatność wchodzi z tego, co przyjdzie pierwsze. Powtórki łączę.", only: "ING pomijam całkiem. BLIK, przelewy i wpływy pojawią się dopiero z pliku z banku." };
+  return `<h4 class="sh">Skąd brać płatności kartą</h4><div class="seg">${[["wallet", "Najpierw Portfel"], ["both", "Oba"], ["only", "Bez ING"]].map(([v, t]) => `<button data-p="srcmain" data-v="${v}" aria-pressed="${S.srcMain === v}">${t}</button>`).join("")}</div><p class="note" style="margin:8px 0">${why[S.srcMain]}</p><p class="note" style="margin:0 0 8px"><b>Portfel Google:</b> ${at ? "ostatnia płatność " + new Date(at).toLocaleString("pl-PL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + "." : "jeszcze nic nie przysłał. Sprawdź w Portfelu i w ustawieniach telefonu, czy jego powiadomienia o zakupach są włączone."}</p>`;
+}
 function notifCard() {
   if (!NATIVE) return "";
   const on = NATIVE.hasAccess();
@@ -1718,7 +1832,7 @@ function notifCard() {
   const time = t => new Date(t).toLocaleString("pl-PL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return `<div class="card">
     <h2>Płatności z powiadomień</h2>
-    ${on ? '<p class="note" style="margin:0 0 8px"><b>Włączone.</b> Gdy przyjdzie powiadomienie o płatności albo wpływie z aplikacji ING lub Portfela Google, wpis doda się sam. Jeśli ta sama płatność przyjdzie z obu aplikacji, zostanie jeden wpis. Raz w miesiącu wczytaj CSV z ING: uzupełni to, co ominęły powiadomienia, i podmieni wpisy na dokładne.</p>'
+    ${on ? '<p class="note" style="margin:0 0 8px"><b>Włączone.</b> Płatności dodają się same z powiadomień Portfela Google i ING. Raz w miesiącu wczytaj CSV z ING: uzupełni to, co ominęły powiadomienia, i podmieni wpisy na dokładne.</p>' + srcMainRow()
       : '<p class="note" style="margin:0 0 10px">Wyłączone. Stuknij przycisk i włącz <b>Finanse</b> na liście „Dostęp do powiadomień”.</p><button class="btn" data-act="notifAccess">Włącz dostęp do powiadomień</button>'}
     ${srcs.length ? `<p class="note" style="margin:10px 0 4px">Inne aplikacje, które pokazały kwotę w powiadomieniu (ich treści nie zapisuję, dopóki ich nie włączysz):</p>${srcs.map(x => `<div class="field"><span style="font-size:14px">${esc(x.label)}</span><span class="seg"><button data-src="${esc(x.pkg)}" data-on="0" aria-pressed="${!x.on}">Pomijaj</button><button data-src="${esc(x.pkg)}" data-on="1" aria-pressed="${x.on}">Czytaj</button></span></div>`).join("")}` : ""}
     ${log.length ? `<details style="margin-top:8px"><summary class="note" style="cursor:pointer">Ostatnie powiadomienia (${log.length})</summary>
@@ -1851,7 +1965,7 @@ function openTx(id) {
   const t = ENRICHED.find(x => x.id === id) || Object.assign({}, raw, classify(raw));
   const manual = raw.src === "manual";
   const cats = Object.keys(CATS).filter(c => !(manual && c === "cashmove" && t.cat !== c));
-  const same = manual ? 1 : ENRICHED.filter(x => x.mkey === t.mkey && !x.part && !x.virtual).length;
+  const same = manual || t.mkey === "—" ? 1 : ENRICHED.filter(x => x.mkey === t.mkey && !x.part && !x.virtual).length;
   const parts = S.splits[id] || [];
   const rest = raw.amount + parts.reduce((s, p) => s + p.amt, 0);
   const amtTxt = `<span class="num" style="font-weight:600;color:var(--ink)">${raw.amount > 0 ? "+" : "−"}${money(Math.abs(raw.amount), true).replace("-", "")}</span> · ${dayLabel(raw.date)}`;
@@ -1876,14 +1990,15 @@ function openTx(id) {
     </details>` : ""}
     <div class="kv">
       ${manual ? `<span>Wpisane</span><b>${esc(raw.title)}</b>` : `
-      <span>Kontrahent</span><b>${esc(raw.contractor)}</b>
-      <span>Tytuł</span><b>${esc(raw.title)}</b>`}
+      <span>Kontrahent</span><b>${esc(raw.contractor || "bank nie podał")}</b>
+      ${raw.texts ? Object.entries(raw.texts).map(([k, s]) => `<span>${WALLET_PKG.test(k) ? "Portfel Google" : "Powiadomienie"}</span><b>${esc(s)}</b>`).join("") : `<span>Tytuł</span><b>${esc(raw.title)}</b>`}`}
       ${t.cat === "tennis" && raw.amount < 0 ? `<span>Tenis</span><b>${tennisLabel(-raw.amount, raw.date)} (cennik ${money(tennisRate(raw.date))}/h)</b>` : ""}
-      ${manual ? "" : `<span>Konto</span><b>${esc(raw.account)}${raw.pending ? " · oczekuje na zaksięgowanie" : ""}</b>`}
+      ${manual ? "" : `<span>Konto</span><b>${esc(raw.acc || raw.account)}${raw.pending ? " · oczekuje na zaksięgowanie" : ""}</b>`}
     </div>
     <div style="height:14px"></div>
     <button class="btn ghost" data-act="close">Gotowe</button>
     ${raw.merged?.length ? `<button class="btn ghost" data-unmerge="${esc(id)}">Rozdziel: to były osobne płatności</button>` : ""}
+    ${raw.amount < 0 && !WIT && t.cat !== "cashmove" ? `<button class="btn ghost" data-p="owe" data-a="${esc(id)}">${svg("swap")}${S.owed[id] ? `Do odzyskania: ${money(S.owed[id])}` : "Ktoś mi to odda"}</button>` : ""}
     ${raw.amount < 0 ? `<button class="btn ghost" data-ownbill="" data-from="${esc(id)}">${svg("bell")}Dodaj do stałych opłat</button>` : ""}
     ${raw.src === "manual" || raw.src === "notif" ? "" : '<p class="note" style="margin-top:8px">Usunięty wpis zniknie ze statystyk i prognoz. Saldo konta się nie zmieni, bo podaje je bank.</p>'}`);
 }
@@ -1979,7 +2094,7 @@ function openAdd() {
     <div class="seg" style="margin:2px 0 10px" id="qaKind"><button data-qakind="out" aria-pressed="true">Wydatek</button><button data-qakind="in" aria-pressed="false">Wpływ</button><button data-qakind="move" aria-pressed="false">Bankomat</button></div>
     <input class="search qa-input" id="qaText" placeholder="${WIT ? "np. paznokcie 150 gotówką" : "np. tenis 500 gotówką"}" autocomplete="off" enterkeyhint="done">
     ${rec.length ? `<div class="chips-wrap" id="qaRecent">${rec.map(t => `<button class="choice" data-qfill="${esc(t.contractor)}">${svg(CATS[S.txCat[t.id] || "other"]?.icon)}${esc(t.contractor)}</button>`).join("")}</div>` : ""}
-    <div id="qaPreview"></div>`);
+    ${driveChips()}<div id="qaPreview"></div>`);
   updateQa();
   focusField("#qaText");
 }
@@ -2174,11 +2289,12 @@ document.addEventListener("click", e => {
   else if (d.cat) { if (!ui.catDetail) pushLayer("detail"); ui.catDetail = d.cat; render(true); scrollTo(0, 0); }
   else if (d.merchant) { ui.q = d.merchant; goView("list"); }
   else if (d.ibx) {
-    const items = ENRICHED.filter(t => t.cat === "unknown" && t.mkey === d.ibx && counted(t));
+    const items = ENRICHED.filter(t => t.cat === "unknown" && inboxKey(t) === d.ibx && counted(t));
     if (items.length === 1) openTx(items[0].id);
     else { ui.ibxOpen = ui.ibxOpen === d.ibx ? null : d.ibx; render(); }
   }
   else if (d.tx) openTx(d.tx);
+  else if (d.assign?.startsWith("id:")) { const id = d.assign.slice(3); S.txCat[id] = d.c; save(); buzz(); render(); toast(`Zapisane: ${CATS[d.c].name}`, () => { delete S.txCat[id]; save(); render(); }); }
   else if (d.assign) {
     const prev = S.merchantCat[d.assign];
     S.merchantCat[d.assign] = d.c; save(); buzz();
@@ -2219,7 +2335,7 @@ document.addEventListener("click", e => {
     try { restoreFrom($("#restoreText").value); closeSheet(); } catch { toast("To nie jest poprawna kopia"); }
   }
   else if (d.act === "wipe") {
-    if (el.dataset.armed) { S = structuredClone(DEFAULT_STATE); localStorage.removeItem(KEY + ".przed-v2"); applyCustomCats(); migrate(); saveReceipts(); save(); NATIVE?.siteForget?.(); render._init = false; render(); toast("Dane usunięte"); }
+    if (el.dataset.armed) { S = structuredClone(DEFAULT_STATE); for (const k of [".przed-v2", ".przed-2.2"]) localStorage.removeItem(KEY + k); applyCustomCats(); migrate(); saveReceipts(); save(); NATIVE?.siteForget?.(); render._init = false; render(); toast("Dane usunięte"); }
     else { el.dataset.armed = "1"; el.textContent = "Na pewno? Stuknij ponownie, żeby usunąć"; setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = "Usuń wszystkie dane z telefonu"; } }, 4000); }
   }
 });
@@ -2244,6 +2360,7 @@ document.addEventListener("change", e => {
   if (e.target.id === "mName" && raw) {
     const v = e.target.value.trim();
     if (raw.src === "manual") { if (v) raw.contractor = raw.rawContractor = v; }
+    else if (classify(raw).mkey === "—") { if (v) editTx(id, { contractor: v, rawContractor: v }); } // nazwa tylko dla tego wpisu
     else { const k = norm(classify(Object.assign({}, raw, { _noName: 1 })).mkey); if (v && v !== k) S.merchantName[k] = v; else delete S.merchantName[k]; }
     save(); render._dirty = true; $("#sheet h3").textContent = v || "—"; toast("Nazwa zmieniona"); return;
   }
@@ -2315,6 +2432,7 @@ migrate();
 render();
 importShared();
 if (mergeNotifs()) render();
+if (migrate.fixed) toast(`Poprawione wpisy z powiadomień: ${migrate.fixed}`);
 pullNotifications(); checkOver();
 
 // klawiatura iOS zasłania dół strony zamiast ją zmniejszyć, więc podnosimy okienko nad nią
