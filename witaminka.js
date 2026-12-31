@@ -2,7 +2,7 @@
    Wybór wersji: localStorage "fh.ver" ("w" albo brak). Każda wersja ma swoje klucze danych (patrz KEY w app.js), więc przełączanie niczego nie miesza.
    S.wgrp = { kategoria: grupa } dla kategorii dodanych z tabeli; grupy: m = co miesiąc, o = okazje (kwota tylko na dany miesiąc), n = nieplanowane */
 const VERKEY = "fh.ver", WIT = (() => { try { return localStorage.getItem(VERKEY) === "w"; } catch { return false; } })(), KSUF = WIT ? ".w" : "";
-const WGRP = { m: "Co miesiąc", o: "Okazje i jednorazowe", n: "Nieplanowane" }, WNOT = ["receipts", "games", "drives", "presets"]; // ekrany pod tenis, auto i paragony z Biedronki; resztę włącza się w Wygląd i pulpity
+const WGRP = { m: "Co miesiąc", o: "Okazje i jednorazowe", n: "Nieplanowane" }, WHIDE = { "t:invest": 1, "t:oki": 1, "t:games": 1 }; // na start ukryte, włącza się w Wygląd i pulpity
 const WICON = {
   cig: '<path d="M3 15h13v3H3zM19 15v3M21 15v3M17 11c0-2 2-2 2-4M20.5 11c0-1 .5-1 .5-3"/>',
   pump: '<path d="M8 10h8v11H8zM10 10V7h4v3M12 7V4h4"/>',
@@ -37,12 +37,12 @@ function witState() {
   return { who: "w", goneCats: { ...WGONE }, wgrp: {}, bud: { start, v: [{ from: start, income: 0, save: 0, reserve: 0, slack: 0, buffer: 0, cut: {}, env }], mv: {}, carry: {}, seen: {} } };
 }
 if (WIT) {
-  Object.assign(UI0, { theme: "sliwka", start: "budget", last: "budget", alert: 0, push: 0, wv: 1, hide: { tips: 1, savings: 1, "t:invest": 1, "t:oki": 1 } });
-  for (const k of ["split", "tennis"]) delete SECS[k];
+  Object.assign(UI0, { theme: "sliwka", start: "budget", last: "budget", alert: 0, push: 0, wv: 1, hide: { tips: 1, savings: 1, ...WHIDE } });
+  delete SECS.tennis;
   SECS.year = "Mój cel i plan roku";
 }
 // starsza Witaminka miała skróty zawsze ukryte: raz je odsłaniamy, resztę układu zostawiamy
-function witUi(u) { if (u && !u.wv) { u.hide = { ...u.hide, "t:invest": 1, "t:oki": 1 }; delete u.hide.menu; u.wv = 1; } return u; }
+function witUi(u) { if (u && !u.wv) { u.hide = { ...u.hide, ...WHIDE }; delete u.hide.menu; u.wv = 1; } return u; }
 // cel i skróty na pulpicie Budżet i na pustym przeglądzie, żeby były pod ręką także bez wpisów
 const witMenu = () => { const m = S.ui.hide.menu ? "" : planMenu(); return `<section class="sec"><div class="sec-h"><h2>Ekrany</h2><button class="link" data-p="page" data-v="looks">Dostosuj</button></div>${m || '<p class="mini-sub">Wszystkie skróty są ukryte.</p>'}</section>`; };
 const witGoal = () => S.ui.hide.year ? "" : yearStrip();
@@ -108,6 +108,8 @@ document.addEventListener("change", e => {
 const verCard = () => `<div class="card"><h2>Wersja aplikacji</h2><div class="seg">${[["p", "Paweł"], ["w", "Witaminka"]].map(([v, n]) => `<button data-p="ver" data-v="${v}" aria-pressed="${(v === "w") === WIT}">${n}</button>`).join("")}</div><p class="mini-sub" style="margin-top:8px">Każda wersja ma swoje kategorie, budżet, kolory i osobne wpisy.</p></div>`;
 function verGo(v) { save(); try { if (v === "w") localStorage.setItem(VERKEY, "w"); else localStorage.removeItem(VERKEY); } catch { toast("Nie udało się przełączyć"); return; } history.scrollRestoration = "manual"; scrollTo(0, 0); location.reload(); }
 Object.assign(ACT, {
+  // spalanie i cena litra dla kosztu tras
+  carput: () => { const use = numOf("#caU"), price = numOf("#caP"); if (!(use > 0 && use < 50) || !(price > 0 && price < 50)) { toast("Podaj spalanie i cenę litra"); return; } S.car = { use, price }; save(); render(); toast("Zapisane"); },
   ver: d => {
     if ((d.v === "w") === WIT) return;
     if (d.v === "w" && localStorage.getItem("fh.v1.w") === null && Object.keys(S.txns).length) { openSheet("Wersja Witaminka", "Zaczyna z własnymi kategoriami i pustym budżetem", `<button class="btn" data-p="verdo" data-v="new">Zacznij bez wpisów</button><button class="btn ghost" data-p="verdo" data-v="copy">Skopiuj tam moje wpisy</button><p class="tiptext dim">Wersja Paweł zostaje bez zmian. Wrócisz do niej tym samym przełącznikiem.</p>`); return; }

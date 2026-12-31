@@ -124,28 +124,31 @@ function splitNow() {
   // drugi przelew może przyjść później: wtedy bierzemy jego zwykłą kwotę i mówimy o tym
   const miss = !p ? "all" : !p.uop && b.pay.uop ? "uop" : !p.inv && b.pay.inv ? "inv" : ""; ui.sp = { for: p?.date || "", uop: p?.uop || b.pay.uop || (b.pay.inv ? 0 : b.income), inv: p?.inv || b.pay.inv || 0, miss }; return { b, p, ...ui.sp };
 }
+// w Witamince oszczędności to reszta po tabeli budżetu; cel bierzemy z planu roku, jeśli jest
+const splitFix = () => WIT ? [...FIXENV, "rent"] : FIXENV;
 function splitFor(uop, inv, b = splitBase()) {
-  const pit = inv > 0 ? Fin.r2(inv * (b.pay.rate || 0) / 100) : 0, zus = inv > 0 || hasBiz() ? b.pay.zus || 0 : 0, bills = Fin.sum(FIXENV.map(c => b.env[c] || 0)), life = Fin.sum(Object.values(b.env)) - bills + b.slack, aside = Math.max(0, b.buffer || 0);
+  const pit = inv > 0 ? Fin.r2(inv * (b.pay.rate || 0) / 100) : 0, zus = inv > 0 || hasBiz() ? b.pay.zus || 0 : 0, bills = Fin.sum(splitFix().map(c => b.env[c] || 0)), life = Fin.sum(Object.values(b.env)) - bills + b.slack, aside = Math.max(0, b.buffer || 0);
   const s = Fin.split({ amount: uop + inv, tax: pit + zus, bills, life, reserve: b.reserve + aside, goals: S.goals.map(g => ({ name: g.name, left: Math.max(0, g.amount - (g.saved || 0)) })) }), reserve = Math.min(s.reserve, b.reserve);
-  return { ...s, pit: Math.min(pit, s.tax), zus: Fin.r2(s.tax - Math.min(pit, s.tax)), reserve, buffer: Fin.r2(s.reserve - reserve), net: Fin.r2(uop + inv - s.tax), aim: b.save };
+  return { ...s, pit: Math.min(pit, s.tax), zus: Fin.r2(s.tax - Math.min(pit, s.tax)), reserve, buffer: Fin.r2(s.reserve - reserve), net: Fin.r2(uop + inv - s.tax), aim: WIT ? S.year ? payMove(S.year) : s.save : b.save };
 }
 function splitOut(uop, inv) {
   const b = splitBase(), s = splitFor(uop, inv, b), d = s.save - s.aim, box = (t, v, sub, rows = "") => `<div class="dup"><div class="ibx-head"><span class="ibx-name">${t}</span><span class="num" style="font-weight:600">${money(v)}</span></div><p class="tiptext dim">${sub}</p>${rows}</div>`;
   return `${s.tax ? box("Zostaw na koncie firmowym", s.tax, "Tych pieniędzy nie dzielimy, pójdą do urzędu.", slim(`Podatek ${num1(b.pay.rate)}% od faktury`, money(s.pit)) + slim("Składka zdrowotna", money(s.zus))) : ""}
-    ${box("Oszczędności", s.save, Math.abs(d) < 25 ? "Tyle, ile zakłada budżet." : d > 0 ? `Budżet zakłada ${money(s.aim)}. O ${money(d)} więcej, bo wpłynęło więcej albo coś było nierozdzielone.` : `Budżet zakłada ${money(s.aim)}. Tym razem o ${money(-d)} mniej, bo tyle zostaje po rachunkach i życiu.`, s.goals.map(g => slim(`w tym cel: ${esc(g.name)}`, money(g.v))).join(""))}
+    ${box("Oszczędności", s.save, WIT ? !S.year ? "Tyle zostaje po odjęciu Twojego budżetu." : d >= -25 ? `Plan roku zakłada ${money(s.aim)}, więc się mieści.` : `Plan roku zakłada ${money(s.aim)}. Brakuje ${money(-d)}, bo tyle zabiera budżet.` : Math.abs(d) < 25 ? "Tyle, ile zakłada budżet." : d > 0 ? `Budżet zakłada ${money(s.aim)}. O ${money(d)} więcej, bo wpłynęło więcej albo coś było nierozdzielone.` : `Budżet zakłada ${money(s.aim)}. Tym razem o ${money(-d)} mniej, bo tyle zostaje po rachunkach i życiu.`, s.goals.map(g => slim(`w tym cel: ${esc(g.name)}`, money(g.v))).join(""))}
     ${s.buffer ? box("Pieniądze awaryjne", s.buffer, "Osobno. Na wypadek czegoś nagłego.") : ""}${s.reserve ? box("Opłaty raz w roku", s.reserve, "Po trochu na ubezpieczenia i planowane zakupy.") : ""}
-    ${box("Zostaje na koncie", s.bills + s.life, `Na życie to ${money(s.life * 12 / 52)} tygodniowo.`, slim("Rachunki, abonamenty, zdrowie", money(s.bills)) + slim("Na życie, z luzem", money(s.life)))}
+    ${box("Zostaje na koncie", s.bills + s.life, `Na życie to ${money(s.life * 12 / 52)} tygodniowo.`, slim(WIT ? "Czynsz, rachunki, leki" : "Rachunki, abonamenty, zdrowie", money(s.bills)) + slim("Na życie, z luzem", money(s.life)))}
     ${slim(`<b>Razem</b>`, `<b>${money(uop + inv)}</b>`)}`;
 }
 function splitView() {
+  if (WIT && !Fin.sum(Object.values(Fin.budgetAt(S.bud, budNow())?.env || {}))) return `${backBtn()}<div class="card"><h2>Podział wypłaty</h2><p class="tiptext">Najpierw wpisz kwoty w tabeli budżetu, wtedy będzie wiadomo, na co dzielić.</p><button class="btn" data-p="desk" data-v="budget">Otwórz budżet</button></div>`;
   const x = splitNow(); if (!x) return `${backBtn()}<div class="card"><h2>Podział wypłaty</h2><p class="tiptext">Najpierw ułóż budżet, wtedy będzie wiadomo, na co dzielić.</p><button class="btn" data-p="budstart" data-v="mine">Ułóż budżet za mnie</button></div>`;
   const f = (k, n, v, sub) => `<div class="field"><span>${n}<span class="mini-sub" style="display:block">${sub}</span></span><input class="inp" data-sp="${k}" type="number" inputmode="decimal" step="0.01" min="0" value="${v || ""}" placeholder="0" aria-label="${n}" style="width:130px"></div>`, src = k => x.miss === "all" || x.miss === k ? "nie widzę wpływu, biorę zwykłą kwotę" : x.p ? `wpłynęło ok. ${shortDate(x.p.date)}` : "";
-  return `${backBtn()}<div class="card"><h2>Co wpłynęło</h2>${f("uop", "Etat, na rękę", x.uop, src("uop"))}${hasBiz() || x.inv ? f("inv", "Faktura z firmy", x.inv, x.inv ? src("inv") : "w tym miesiącu bez faktury") : ""}</div>
+  return `${backBtn()}<div class="card"><h2>Co wpłynęło</h2>${f("uop", WIT ? "Wypłata, na rękę" : "Etat, na rękę", x.uop, src("uop"))}${hasBiz() || x.inv ? f("inv", "Faktura z firmy", x.inv, x.inv ? src("inv") : "w tym miesiącu bez faktury") : ""}</div>
   <div class="card"><h2>Podziel to tak</h2><div id="spOut">${splitOut(x.uop, x.inv)}</div>${x.p && S.split !== x.p.date ? `<button class="btn" data-p="splitdone" data-a="${x.p.date}">Zrobione</button>` : ""}${S.bud ? "" : '<button class="btn ghost" data-p="budstart" data-v="mine">Ułóż budżet za mnie</button>'}<p class="note" style="margin-top:8px">Aplikacja tylko liczy. Przelewy robisz w banku.</p></div>`;
 }
 function splitCard() {
   if (yearOn()) return ""; const p = (S.bud || S.plan) && lastPay(), today = isoDay(new Date()); if (!p || S.split === p.date || p.date < addDays(today, -7) || monthKey(p.date) < (S.bud?.start || S.plan.start)) return "";
-  const x = splitNow(); if (!x) return ""; const s = splitFor(x.uop, x.inv, x.b);
+  const x = splitNow(); if (!x || WIT && !Fin.sum(Object.values(x.b.env))) return ""; const s = splitFor(x.uop, x.inv, x.b);
   return `<section class="sec"><div class="sec-h"><h2>Podziel wypłatę</h2><span class="tot">${money(x.uop + x.inv)}</span></div><p class="tiptext">Oszczędności <b>${money(s.save)}</b>${s.buffer ? `, awaryjne <b>${money(s.buffer)}</b>` : ""}${s.tax ? `, podatek i składka <b>${money(s.tax)}</b>` : ""}.</p><button class="btn" data-p="page" data-v="split">Pokaż podział</button></section>`;
 }
 

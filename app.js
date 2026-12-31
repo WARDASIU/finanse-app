@@ -1156,7 +1156,7 @@ function planView() {
   ${done.length ? `<div class="card"><h2>Od startu: ${money(dsum)}</h2>${done.slice(-6).reverse().map(x => `<div class="field"><span>${monthName(x.m)}</span><b class="num ${x.v >= m.need ? "" : "bad"}">${money(x.v)}</b></div>`).join("")}<div class="mini-sub" style="margin-top:8px">Przychód z planu minus wydatki. Sprawdź, czy tyle naprawdę leży na koncie oszczędnościowym.</div></div>` : ""}
   ${w.length ? `<div class="card"><h2>Pilnuj teraz</h2>${w.slice(0, 5).map(x => watchRow(m, x)).join("")}</div>` : ""}
   <div class="card"><h2>Co zrobić</h2><ol class="steps">
-    <li><b>Odkładaj zaraz po wypłacie.</b> ${WIT ? "Ustaw" : '<button class="link" data-p="page" data-v="split">Podziel wypłatę</button> albo ustaw'} zlecenie stałe na ${money(order)}${pd ? `, np. ${Math.min(28, pd + 1)}. dnia miesiąca (wypłata przychodzi zwykle ok. ${pd}.)` : " dzień po wypłacie"}. Wydajesz wtedy to, co zostało, a nie odwrotnie.${NATIVE && !S.remind?.on ? ` <button class="link" data-remind="on">Przypominaj mi</button>` : ""}</li>
+    <li><b>Odkładaj zaraz po wypłacie.</b> <button class="link" data-p="page" data-v="split">Podziel wypłatę</button> albo ustaw zlecenie stałe na ${money(order)}${pd ? `, np. ${Math.min(28, pd + 1)}. dnia miesiąca (wypłata przychodzi zwykle ok. ${pd}.)` : " dzień po wypłacie"}. Wydajesz wtedy to, co zostało, a nie odwrotnie.${NATIVE && !S.remind?.on ? ` <button class="link" data-remind="on">Przypominaj mi</button>` : ""}</li>
     ${cuts.length ? `<li><b>Zacznij od największych cięć:</b> ${cuts.slice(0, 3).map(x => `${esc(planName(x.c).toLowerCase())} −${money(x.cut)}`).join(", ")} miesięcznie.</li>` : ""}
     <li><b>Najpierw poduszka, potem inwestowanie.</b> Częsta zasada to 3–6 miesięcy wydatków na koncie, z którego możesz wypłacić od ręki: u Ciebie ${money(Math.round(m.planned * 3 / 1000) * 1000)}–${money(Math.round(m.planned * 6 / 1000) * 1000)}.</li></ol></div>
   <div class="card"><h2>Budżet: ${money(m.planned)} miesięcznie</h2><p class="tiptext">Kwoty na kategorie, przesunięcia i kalkulator.</p><button class="btn ghost" data-p="page" data-v="budget">Otwórz budżet</button><div class="mini-sub" style="margin-top:8px">ZUS i podatek firmy pomijam, bo przychód jest na rękę.</div></div>`;
@@ -1423,7 +1423,7 @@ function catDetailView(cat) {
     <div class="hero-sub"><span>${list.length} ${plural(list.length, "płatność", "płatności", "płatności")} · średnio ${money(list.length ? total / list.length : 0, true)}</span></div>
   </div>
   ${SPEND_CATS.includes(cat) && cat !== "unknown" ? `<button class="btn ghost" data-limit="${cat}" style="margin-top:12px">${S.bud ? "Kwota w budżecie" : S.limits?.[cat] ? `Limit ${money(S.limits[cat])} miesięcznie, zmień` : "Ustaw miesięczny limit"}</button>` : ""}
-  ${cat === "groceries" && !WIT ? `<button class="btn ghost" data-p="page" data-v="receipts" style="margin-bottom:12px">Na jakie produkty to idzie?</button>` : ""}
+  ${cat === "groceries" ? `<button class="btn ghost" data-p="page" data-v="receipts" style="margin-bottom:12px">Na jakie produkty to idzie?</button>` : ""}
   ${SPEND_CATS.includes(cat) ? judgeCard(cat) : ""}
   ${cat === "tennis" ? tennisCard(list) : ""}
   <div class="card">

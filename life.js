@@ -85,7 +85,7 @@ Object.assign(ACT, {
    S.routes = { id: { n, km (w jedną stronę), k (ile razy w miesiącu) } }: własne. Tenis i weekend biorą km i liczbę z S.trip, nazwę z S.routeN.
    S.drives = { id: { r, n, km, d } }: przejazdy; nazwa i km zapisane na stałe, więc zmiana trasy nie przepisuje historii */
 function routeList() {
-  const t = tripNow(); return [["t", { n: S.routeN.t || "Tenis", km: t.goKm, k: t.court + Math.max(0, t.coach - Math.min(t.join || 0, t.court)) }], ["w", { n: S.routeN.w || "Weekend", km: t.farKm, k: t.wk }], ...Object.entries(S.routes)];
+  const t = tripNow(); return [...(WIT ? [] : [["t", { n: S.routeN.t || "Tenis", km: t.goKm, k: t.court + Math.max(0, t.coach - Math.min(t.join || 0, t.court)) }], ["w", { n: S.routeN.w || "Weekend", km: t.farKm, k: t.wk }]]), ...Object.entries(S.routes)];
 }
 const legCost = km => { const t = tripNow(); return Fin.tripCost(1, km * 2, t.use, t.price); };
 const drivesIn = m => Object.entries(S.drives).filter(([, x]) => monthKey(x.d) === m).sort((a, b) => b[1].d.localeCompare(a[1].d));
@@ -93,8 +93,9 @@ const fuelIn = m => Math.max(0, -Fin.sum(ENRICHED.filter(t => t.cat === "fuel" &
 function drivesView() {
   const mo = calMonth(), l = drivesIn(mo), rs = routeList(), km = Fin.sum(l.map(([, x]) => x.km * 2)), cost = Fin.sum(l.map(([, x]) => legCost(x.km))), left = rs.map(([id, r]) => [r, Math.max(0, r.k - l.filter(([, x]) => x.r === id).length)]).filter(x => x[1] > 0), rest = Fin.sum(left.map(([r, n]) => n * legCost(r.km))), fuel = fuelIn(mo);
   const pm = Fin.shiftMonth(mo, -1), pkm = Fin.sum(drivesIn(pm).map(([, x]) => x.km * 2)), pf = fuelIn(pm), t = tripNow(), use = pkm >= 300 && pf > 0 ? pf / t.price / pkm * 100 : 0;
-  return `${backBtn()}<div class="card"><div class="hero-label">Trasy w ${MON_LOC[+mo.slice(5, 7) - 1]}</div><div class="hero-num">${fmtNum(km)} km</div>${slim("Paliwo na te trasy", money(cost))}${slim("Tankowania w tym miesiącu", money(fuel))}${left.length ? slim(`Zostało w planie<small class="mini-sub" style="display:block">${left.map(([r, n]) => `${esc(r.n)} ${n}×`).join(", ")}</small>`, money(rest)) : ""}</div>
+  return `${backBtn()}<div class="card"><div class="hero-label">Trasy w ${MON_LOC[+mo.slice(5, 7) - 1]}</div><div class="hero-num">${fmtNum(km)} km</div>${slim("Paliwo na te trasy", money(cost))}${hasCat("fuel") ? slim("Tankowania w tym miesiącu", money(fuel)) : ""}${left.length ? slim(`Zostało w planie<small class="mini-sub" style="display:block">${left.map(([r, n]) => `${esc(r.n)} ${n}×`).join(", ")}</small>`, money(rest)) : ""}</div>
   <div class="card"><h2>Dodaj przejazd</h2><p class="mini-sub">Jedno stuknięcie to trasa tam i z powrotem, dzisiaj.</p>${rs.map(([id, r]) => `<div class="field slim"><button class="choice" data-p="drive" data-a="${esc(id)}" style="margin:0">${svg("plus")}${esc(r.n)}</button><span class="num">${fmtNum(r.km * 2)} km · ${money(legCost(r.km))} <button class="xs" data-p="route" data-a="${esc(id)}" aria-label="Zmień trasę ${esc(r.n)}">${svg("pencil")}</button></span></div>`).join("")}<button class="btn ghost" data-p="route" data-a="" style="margin-top:10px">${svg("plus")}Nowa trasa</button></div>
+  ${WIT ? `<div class="card"><h2>Auto</h2><div class="field"><span>Spalanie (l/100 km)</span><input class="inp" id="caU" type="number" inputmode="decimal" step="any" min="0" value="${t.use}" style="width:110px"></div><div class="field"><span>Cena litra (zł)</span><input class="inp" id="caP" type="number" inputmode="decimal" step="any" min="0" value="${t.price}" style="width:110px"></div><div style="height:10px"></div><button class="btn ghost" data-p="carput">Zapisz</button></div>` : ""}
   ${l.length ? `<div class="card"><h2>Przejazdy</h2>${l.map(([id, x]) => `<button class="payrow" data-p="drivesheet" data-a="${esc(id)}"><span>${esc(x.n)}, ${shortDate(x.d)}</span><span class="num">${fmtNum(x.km * 2)} km</span></button>`).join("")}</div>` : ""}
   ${use ? `<div class="card"><h2>${cap1(mName(pm))}</h2><p class="tiptext">Zatankowałeś za ${money(pf)}, a zapisane trasy to ${fmtNum(pkm)} km. Wychodzi <b>${num1(use)} l na 100 km</b>, w planie jest ${num1(t.use)}.${use > t.use * 1.2 ? " Albo auto pali więcej, albo brakuje tras." : ""}</p></div>` : ""}`;
 }
@@ -104,7 +105,7 @@ function openRoute(id) {
     ${own ? `<div class="field"><span>Ile razy w miesiącu<span class="mini-sub" style="display:block">0, jeśli tylko czasem</span></span><input class="inp" id="roP" type="number" inputmode="numeric" min="0" value="${r.k}" placeholder="0" style="width:110px"></div>` : '<p class="tiptext dim">Ile razy w miesiącu ustawiasz w „Tenis i trasy”.</p>'}<div style="height:10px"></div><button class="btn" data-p="routesave" data-a="${esc(id)}">Zapisz</button>${id && own ? `<button class="btn ghost" data-p="routedel" data-a="${esc(id)}" style="color:var(--red)">Usuń trasę</button>` : ""}`);
 }
 // trasy z okienka „plus”
-const driveChips = () => WIT ? "" : `<p class="mini-sub" style="margin:0 0 6px">Przejazd dzisiaj, jednym stuknięciem</p><div class="chips-wrap" id="qaDrive">${routeList().map(([id, r]) => `<button class="choice" data-p="drive" data-a="${esc(id)}">${svg("car")}${esc(r.n)}</button>`).join("")}<button class="choice" data-p="route" data-a="">${svg("plus")}Nowa trasa</button></div>`;
+const driveChips = () => WIT && !routeList().length ? "" : `<p class="mini-sub" style="margin:0 0 6px">Przejazd dzisiaj, jednym stuknięciem</p><div class="chips-wrap" id="qaDrive">${routeList().map(([id, r]) => `<button class="choice" data-p="drive" data-a="${esc(id)}">${svg("car")}${esc(r.n)}</button>`).join("")}<button class="choice" data-p="route" data-a="">${svg("plus")}Nowa trasa</button></div>`;
 
 /* ---------- tenis: ktoś oddaje swoją część ---------- */
 function tennisAsk() {

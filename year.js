@@ -64,7 +64,7 @@ function dueCard(s) {
   if (!s.on) return "";
   if (!s.now) return !s.any ? "" : `<div class="card"><h2>Teraz nic nie musisz przelewać</h2><p class="tiptext dim">${s.auto ? `Resztę, ok. ${money(s.auto)}, dołożą codzienne przelewy po ${money(s.daily)}. ` : ""}Po wypłacie${invOn(s) ? " albo fakturze" : ""} pokażę tu gotową kwotę.</p></div>`;
   return `<div class="card"><div class="hero-label">Przelej teraz na oszczędności</div><div class="hero-num">${money(s.now)}</div>${s.parts.map(x => slim(`${x.k === "uop" ? "Z wypłaty" : "Z faktury"}, ${shortDate(x.d)}`, money(x.left))).join("")}
-    <button class="btn" data-p="yearput" data-a="${Math.round(s.now)}" style="margin-top:12px">Przelew zrobiony</button>${WIT ? "" : '<button class="btn ghost" data-p="page" data-v="split">Pokaż cały podział</button>'}${s.auto ? `<p class="tiptext dim">Do tego ok. ${money(s.auto)} dołożą do następnej wypłaty codzienne przelewy po ${money(s.daily)}.</p>` : ""}<p class="note" style="margin-top:8px">Przelew robisz w banku. Kwota zniknie też sama, gdy przelew będzie w wyciągu.</p></div>`;
+    <button class="btn" data-p="yearput" data-a="${Math.round(s.now)}" style="margin-top:12px">Przelew zrobiony</button><button class="btn ghost" data-p="page" data-v="split">Pokaż cały podział</button>${s.auto ? `<p class="tiptext dim">Do tego ok. ${money(s.auto)} dołożą do następnej wypłaty codzienne przelewy po ${money(s.daily)}.</p>` : ""}<p class="note" style="margin-top:8px">Przelew robisz w banku. Kwota zniknie też sama, gdy przelew będzie w wyciągu.</p></div>`;
 }
 function yearView() {
   const s = yearStat();

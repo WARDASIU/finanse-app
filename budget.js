@@ -93,6 +93,7 @@ function coverFor(c, b = budState(budNow())) {
   return { ...r, x, miss: Math.ceil(-x.left - .004), b };
 }
 function openCover(c) {
+  if (WIT) { const x = budState(budNow()).rows.find(y => y.c === c); if (x && x.left < 0) openSheet(`${esc(planName(c))}: ${money(-x.left)} ponad budżet`, `Wydane ${money(x.spent)} z ${money(x.limit)}`, `<p class="tiptext">Możesz podnieść kwotę w tabeli i zmniejszyć inną kategorię.</p><button class="btn" data-p="desk" data-v="budget">Otwórz budżet</button><button class="btn ghost" data-act="close">Zostaw</button>`); return; }
   const r = coverFor(c); if (!r) return; const { x, b } = r, sum = Fin.sum(r.take.map(t => t.a)), need = needOf(c);
   ui.cover = { c, take: r.take };
   const was = k => k === "free" ? b.free : k === "slack" ? b.slack : b.rows.find(y => y.c === k).limit;
@@ -105,7 +106,7 @@ function openCover(c) {
 }
 // alert: raz na przekroczenie i ponownie, gdy urośnie o kolejne 10% limitu
 function checkOver() {
-  if (!S.bud || !S.ui.alert) return; const b = budState(budNow()); if (!b || !b.cal) return;
+  if (!S.bud || !S.ui.alert) return; const b = budState(budNow()); if (!b || !b.cal) return; if (WIT) b.over = b.over.filter(x => x.limit > 0); // puste pole to brak limitu
   let dirty = false;
   for (const k of Object.keys(S.bud.seen)) { const [m, c] = k.split("|"); if (m !== b.mo || !b.over.some(x => x.c === c)) { delete S.bud.seen[k]; dirty = true; } }
   const x = b.over.find(y => { const s = S.bud.seen[b.mo + "|" + y.c]; return s === undefined || -y.left > s + Math.max(10, y.limit * .1); });
@@ -253,7 +254,7 @@ document.addEventListener("change", e => {
   else if (x.id === "bdFrom") ui.bd.from = x.value;
 });
 Object.assign(ACT, {
-  desk: d => setDesk(d.v), bmstep: d => { ui.bm = Fin.shiftMonth(budMonth(), +d.v); if (ui.bm === budNow()) ui.bm = null; render(); },
+  desk: d => { if ($("#sheet").classList.contains("open")) closeSheet(); setDesk(d.v); }, bmstep: d => { ui.bm = Fin.shiftMonth(budMonth(), +d.v); if (ui.bm === budNow()) ui.bm = null; render(); },
   budstart: d => { if (d.v === "mine") { ui.bd = null; ACT.mine(); return; } ui.bd = tplDraft(d.v); openPage("budedit"); },
   budedit: () => { ui.bd = tplDraft(S.bud ? "edit" : "goal"); openPage("budedit"); },
   tpl: d => { if (d.v === "mine") { ACT.mine(); return; } ui.bd = { ...tplDraft(d.v), pay: ui.bd.pay, income: ui.bd.income, from: ui.bd.from }; render(); scrollTo(0, 0); toast("Szablon wstawiony"); },
