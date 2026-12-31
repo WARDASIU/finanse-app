@@ -263,9 +263,14 @@ function plannerTips() {
 
 /* ---------- wejścia na przeglądzie ---------- */
 const PAGES = { plan: () => planView(), forecast: forecastView, sim: simView, goals: goalsView, wealth: wealthView, cash: cashView, report: reportView, trash: trashView };
+// trzy kwoty na pulpicie: konto, oszczędności i gotówka. Konto firmowe osobno, żeby pieniądze na podatek nie wyglądały na wolne
+function moneyParts() {
+  const l = bankAccounts(), sum = x => x.length ? Fin.r2(Fin.sum(x.map(a => a.amount))) : null, isSave = a => saveAcc(a.name), save = l.filter(isSave), other = assetSum(["save"]) + okiSum("save");
+  return { acc: sum(l.filter(a => a.type !== "business" && !isSave(a))), save: save.length || other ? Fin.r2((sum(save) || 0) + other) : null, biz: sum(l.filter(a => a.type === "business")), cash: walletNow() };
+}
 function moneyStrip() {
-  const b = bankTotal(), w = walletNow();
-  return `<button class="moneystrip" data-p="page" data-v="wealth" aria-label="Majątek"><span><span class="k">Na kontach</span><span class="v">${b === null ? "podaj stan" : money(b)}</span>${b !== null && bizReserve() >= 1 ? `<span class="k">w tym ${money(bizReserve())} na ZUS i podatki</span>` : ""}</span><span><span class="k">Gotówka</span><span class="v ${w < 0 ? "bad" : ""}">${money(w)}</span></span>${svg("chevR")}</button>`;
+  const m = moneyParts(), row = (attr, n, v, sub = "") => `<button class="payrow" ${attr}><span>${n}${sub ? `<span class="mini-sub" style="display:block">${sub}</span>` : ""}</span><span class="num ${v < 0 ? "bad" : ""}" style="font-weight:600">${v === null ? "podaj stan" : money(v)}</span></button>`, all = 'data-p="page" data-v="wealth"';
+  return `<section class="sec money3">${row(m.acc === null ? 'data-p="bal" data-a="Konto"' : all, "Konto", m.acc)}${row(m.save === null ? 'data-p="asset" data-a=""' : all, "Oszczędności", m.save)}${row('data-p="page" data-v="cash"', "Gotówka", m.cash)}${m.biz === null ? "" : row(all, "Konto firmowe", m.biz, bizReserve() >= 1 ? `w tym ${money(bizReserve())} na ZUS i podatki` : "")}</section>`;
 }
 const TOOLS = () => [["year", "coins", "Plan roku"], ...(WIT ? [["split", "swap", "Podział"]] : []), ["wait", "pause", "Poczekaj"], ["forecast", "chart", "Prognoza"], ["sim", "sliders", "Co jeśli?"], ["goals", "flag", "Cele"], ["invest", "eye", "Rynek"], ["cash", "cash", "Gotówka"], ["report", "doc", "Raport"], ["receipts", "basket", "Paragony"], ["games", "tennis", "Gry"], ["drives", "car", "Trasy"], ["presets", "sliders", "Budżety"], ["dates", "bell", "Terminy"], ...(smokeInfo() ? [["smoke", "nosmoke", "Nie palę"]] : []), ["oki", "sprout", "OKI"], ...(hasBiz() ? [["biz", "briefcase", "Firma"]] : [])];
 function planMenu() { const l = TOOLS().filter(([v]) => !S.ui.hide["t:" + v]); return l.length ? `<div class="menu">${l.map(([v, i, n]) => `<button data-p="page" data-v="${v}">${svg(i)}${n}</button>`).join("")}</div>` : ""; }
