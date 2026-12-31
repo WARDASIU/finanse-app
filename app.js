@@ -538,13 +538,15 @@ function classify(t) {
   if (S.merchantCat[mkey] && mkey !== "—" && !(person && b.said)) cat = S.merchantCat[mkey];
   if (S.txCat[t.id]) cat = S.txCat[t.id];
   cat = liveCat(cat);
-  // od startu portfela wypłata i wpłata gotówki to przesunięcie własnych pieniędzy, nie wydatek
-  if (cat === "cash" && S.cash && t.date >= S.cash.since) cat = "cashmove";
+  // wypłata i wpłata gotówki to przesunięcie własnych pieniędzy, nie wydatek; wydatkiem jest dopiero płatność gotówką
+  if (cat === "cash") cat = "cashmove";
   if (!CATS[cat]) cat = t.amount > 0 ? "inc_other" : "unknown"; // np. usunięta własna kategoria
   return { merchant, mkey, cat, ruleCat, purpose, person, note: (S.notes || {})[t.id] || "" };
 }
 const RAW = new WeakMap();
 const ownNow = () => classify._own || (classify._own = ownNumbers()), ownKey = () => { const o = ownNow(); return o._key ??= [...o].join(); };
+// przelew na własne oszczędności poznajemy po nazwie konta albo tytule; Kasa Oszczędności (PKO, SKOK) to nazwa banku, a odsetki to zarobek
+const toSavings = s => /\bOSZCZEDNOSC|\bOSZCZED\.|SMART SAVER/.test(s) && !/KAS\w* OSZCZ|ODSET|PODATEK/.test(s);
 function describe(t) {
   const own = ownNow();
   const owner = norm(S.owner);
@@ -565,6 +567,7 @@ function describe(t) {
   else if (/\bXTB\b|X-TRADE BROKERS/.test(nc + " " + nt)) { cat = "invest"; merchant = "XTB"; }
   else if (t.src === "notif" && (t.pair || /PRZELEW WEWNETRZN|MIEDZY (WLASNYMI|TWOIMI|SWOIMI)|NA WLASNE KONTO/.test(nt) || /OSZCZ/.test(norm(t.acc)) && !/ODSET|PODATEK/.test(nt))) { cat = "transfer"; merchant = "Przelew własny"; }
   else if (/PRZELEW WLASNY/.test(nt) || (t.cpAccount && own.has(t.cpAccount)) || (owner && nc.startsWith(owner))) { cat = "transfer"; merchant = "Przelew własny"; }
+  else if (isTransfer && toSavings(nc + " | " + nt) && !(t.amount > 0 && /WYNAGRODZENIE|FAKTURA/.test(nt))) { cat = "transfer"; merchant = "Przelew własny"; }
   else if (/BLOKADA POD TRANS|ZWOLNIENIE BLOKADY/.test(nt)) { cat = "hold"; merchant = "Blokada BLIK"; }
   else if (/NALICZONE ODSETKI|PODATEK OD ODSET/.test(nt)) { cat = t.amount > 0 ? "inc_other" : "bank"; merchant = "Odsetki ING"; }
   else if (t.amount < 0 && /\bRATA KREDYTU|SPLATA (RATY |KREDYTU)/.test(nt)) { cat = "loan"; merchant = "Rata kredytu"; }
@@ -609,9 +612,6 @@ function enrich() {
       out.push(Object.assign({}, t, { amount: +(t.amount + used).toFixed(2), splitParent: true }));
       parts.forEach((p, i) => out.push(Object.assign({}, t, { id: t.id + "#" + i, parentId: t.id, amount: -p.amt, cat: liveCat(p.cat), part: true })));
     } else out.push(t);
-    // tylko przed startem portfela: wypłata z bankomatu była tam wydatkiem, więc opisany wydatek zdejmujemy z „Gotówki bez opisu”
-    if (isCashPay(t) && t.amount < 0 && t.date < S.cash.since)
-      out.push(Object.assign({}, t, { id: t.id + "~", parentId: t.id, amount: -t.amount, cat: "cash", merchant: "Rozliczona gotówka", mkey: "ROZLICZONA GOTOWKA", virtual: true, note: "→ " + t.merchant }));
   }
   ENRICHED = out.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : a.amount - b.amount);
 }
@@ -1604,13 +1604,14 @@ function merchantFrom(n, plus) {
   }
   return "";
 }
+const ATM_RE = /BANKOMA[TC]|WYPLA[TC]\w* (GOTOWK|BLIK)/, ATM_FEE = /(PROWIZJA|OPLATA) ZA/;
 function parseNotif(n) {
   const raw = [n.title, n.text, n.sub].filter(Boolean).join("\n");
   const h = norm(raw), flow = WALLET_PKG.test(n.pkg) ? null : bankFlow(n.text) || bankFlow(n.title);
   // „więcej/mniej na koncie” znaczy, że pieniądze już się ruszyły, więc to nie reklama ani prośba o zgodę
   if (flow) {
     const m = moneyIn(raw); if (!m || !(m.value > 0)) return { skip: "brak kwoty" };
-    const r = norm(flow.reason), kind = /WYPLA[TC]\w* GOTOWK|BANKOMAT/.test(r) && !flow.plus ? "WYPŁATA GOTÓWKI" : /WPLATOMAT|WPLATA GOTOWK/.test(r) ? "WPŁATA GOTÓWKI" : /BLIK/.test(r) ? "BLIK" : /PRZELEW|ZLECENIE STALE/.test(r) ? "PRZELEW" : flow.plus ? "WPŁYW" : "PŁATNOŚĆ KARTĄ";
+    const r = norm(flow.reason), kind = ATM_RE.test(r) && !ATM_FEE.test(r) && !flow.plus ? "WYPŁATA GOTÓWKI" : /WPLATOMAT|WPLATA GOTOWK/.test(r) ? "WPŁATA GOTÓWKI" : /BLIK/.test(r) ? "BLIK" : /PRZELEW|ZLECENIE STALE/.test(r) ? "PRZELEW" : flow.plus ? "WPŁYW" : "PŁATNOŚĆ KARTĄ";
     return { amount: m.value, plus: flow.plus, merchant: flow.name, title: flow.reason || cap1(kind.toLowerCase()), raw: rawNote(raw), kind, acc: flow.acc, flow: true, biz: flow.acc ? accType(flow.acc) === "business" : /FIRM|BIZNES/.test(h) };
   }
   if (/ODRZUC|NIEUDAN|ODMOW|ANULOW|NIE POWIODL|NIEWYSTARCZ|ZABLOKOWAN|WYCOFAN/.test(h)) return { skip: "odrzucona albo anulowana" };
@@ -1621,8 +1622,8 @@ function parseNotif(n) {
   if (m.sign === "+") plus = true;
   if (m.sign === "-") plus = false;
   if (WALLET_PKG.test(n.pkg) && !/ZWROT/.test(h)) plus = false;
-  const atm = !plus && /BANKOMAT|WYPLA[TC]\w* GOTOWK/.test(h);
-  const kind = atm ? "WYPŁATA GOTÓWKI" : /BLIK/.test(h) ? "BLIK" : /PRZELEW/.test(h) ? "PRZELEW" : /WPLATOMAT|WPLATA GOTOWK/.test(h) ? "WPŁATA GOTÓWKI" : !plus && /WYPLA[TC]|BANKOMAT/.test(h) ? "WYPŁATA GOTÓWKI" : "PŁATNOŚĆ KARTĄ";
+  const atm = !plus && ATM_RE.test(h) && !ATM_FEE.test(h);
+  const kind = atm ? "WYPŁATA GOTÓWKI" : /BLIK/.test(h) ? "BLIK" : /PRZELEW/.test(h) ? "PRZELEW" : /WPLATOMAT|WPLATA GOTOWK/.test(h) ? "WPŁATA GOTÓWKI" : !plus && /WYPLA[TC]|BANKOMAT/.test(h) && !ATM_FEE.test(h) ? "WYPŁATA GOTÓWKI" : "PŁATNOŚĆ KARTĄ";
   return { amount: m.value, plus, merchant: merchantFrom(n, plus), title: rawNote(raw), raw: rawNote(raw), kind, biz: /FIRM|BIZNES|DIRECT/.test(h) };
 }
 const rawNote = raw => raw.replace(/\s*\n\s*/g, " · ").slice(0, 300);
@@ -2066,8 +2067,9 @@ function parseQuick(text) {
   cat = cat && liveCat(cat); const spendCat = cat && !CATS[cat]?.income ? cat : null;
   if (plus && !CATS[cat]?.income && (!cat || cat === "people" || cat === "gifts")) cat = incomeGuess(desc);
   if (CATS[cat]?.income) plus = true;
+  const saving = !move && !plus && toSavings(hay); if (saving) { cat = "transfer"; cash = false; } // „500 na oszczędności”: pieniądze zostają
   if (!cat) cat = "other";
-  return { amount, move, dir: deposit ? "in" : "out", date: date || isoDay(today), cash: cash ?? !plus, cashWord: cash === true, plus, cat, spendCat, desc: desc ? desc[0].toUpperCase() + desc.slice(1) : "" };
+  return { amount, move, dir: deposit ? "in" : "out", date: date || isoDay(today), cash: cash ?? !plus, cashWord: cash === true, plus, cat, spendCat: saving ? cat : spendCat, desc: desc ? desc[0].toUpperCase() + desc.slice(1) : "" };
 }
 
 function incomeGuess(desc) {

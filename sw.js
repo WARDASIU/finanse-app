@@ -1,5 +1,5 @@
 // Service worker: działanie offline + odbieranie plików CSV przez „Udostępnij”
-const VERSION = "v25";
+const VERSION = "v26";
 const SHELL = `shell-${VERSION}`;
 const SHARE = "share-inbox";
 const FILES = ["./", "./index.html", "./finance.js", "./ledger.js", "./planner.js", "./oki.js", "./budget.js", "./month.js", "./year.js", "./life.js", "./presets.js", "./invest.js", "./receipts.js", "./net.js", "./games.js", "./xtb.js", "./market.js", "./settings.js", "./witaminka.js", "./app.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png",

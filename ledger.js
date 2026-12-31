@@ -14,8 +14,8 @@ function migrate() {
     for (const t of Object.values(S.txns)) if (t.src === "manual" && !t.pay) t.pay = t.cash || t.account === "Gotówka" ? "cash" : "bank";
     S.v = 2;
   }
-  // Portfel startuje od początku miesiąca (na początku miesiąca: poprzedniego). Wcześniejsze wypłaty zostają wydatkami,
-  // bo tych pieniędzy już nie ma, a bez nich dawne miesiące wyglądałyby na tańsze, niż były.
+  // Portfel startuje od początku miesiąca (na początku miesiąca: poprzedniego). Wcześniejsze wypłaty nie wchodzą
+  // do portfela, bo tych pieniędzy już nie ma. Wydatkiem też nie są: liczą się tylko opisane płatności gotówką.
   S.cash ||= { since: monthKey(addDays(today, -14)) + "-01", open: 0 };
   if (!Object.keys(S.bal).length) updateBalances(Object.values(S.txns));
   if (!S.fixN) { // 2.2: znak i nazwa we wpisach z powiadomień; kopia sprzed naprawy zostaje w telefonie
@@ -186,7 +186,7 @@ function cashView() {
     <button class="btn" data-p="count">Przelicz gotówkę</button><div class="two" style="margin-top:8px"><button class="btn ghost" data-p="addcash">Dodaj wydatek</button><button class="btn ghost" data-p="addmove">Wypłata / wpłata</button></div></div>
   <div class="sec-h" style="margin-top:18px"><h2>Historia</h2><span class="lbl">stan po operacji</span></div>
   ${rows.length ? `<div class="txgroup">${rows.map(x => `<button class="tx" data-tx="${esc(x.t.parentId || x.t.id)}">${ico(x.t.cat === "cashmove" ? "cash" : x.t.cat)}<span class="tx-name">${esc(x.t.cat === "cashmove" && !x.t.adj ? (x.delta > 0 ? "Wypłata z bankomatu" : "Wpłata na konto") : x.t.merchant)}</span><span class="tx-amt num ${x.delta > 0 ? "plus" : ""}">${x.delta > 0 ? "+" : "−"}${money(Math.abs(x.delta), true)}</span><span class="tx-meta" style="display:flex;justify-content:space-between"><span>${dayLabel(x.date)} · ${esc(kind(x))}</span><span class="num">${money(x.after, true)}</span></span></button>`).join("")}</div>` : '<div class="empty">Nie ma jeszcze ruchów gotówki.</div>'}
-  <p class="note" style="margin:12px 0">Wypłata z bankomatu nie jest wydatkiem: pieniądze tylko zmieniają miejsce. Wydatkiem jest dopiero płatność gotówką. Wypłaty sprzed ${shortDate(S.cash.since)} zostały w statystykach jako wydane.</p>`;
+  <p class="note" style="margin:12px 0">Wypłata z bankomatu nie jest wydatkiem: pieniądze tylko zmieniają miejsce. Wydatkiem jest dopiero płatność gotówką. Portfel liczę od ${shortDate(S.cash.since)}, starszych wypłat w nim nie ma.</p>`;
 }
 function openCount() {
   const w = walletNow();
