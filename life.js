@@ -19,7 +19,7 @@ function smokeView() {
   const q = smokeInfo(); if (!q) return `${backBtn()}<div class="card"><h2>Nie palę</h2><p class="tiptext">Gdy w wyciągu będą przelewy z tytułem „za nie palenie”, policzę dni i odłożone pieniądze.</p></div>`;
   const today = isoDay(new Date()), n = dayGap(today, q.from) + 1, next = QUIT.find(([d]) => n < d), one = tripSum(tripNow()).one, late = dayGap(today, q.last);
   return `${backBtn()}<div class="card"><div class="hero-label">Bez papierosów od ${shortDate(q.from)}</div><div class="hero-num">${n} ${plural(n, "dzień", "dni", "dni")}</div>${slim("Odłożone według wyciągu", money(q.sum))}${slim(`W rok, po ${money(q.day)} dziennie`, money(q.day * 365))}
-    <p class="tiptext dim" style="margin-top:8px">Dotychczasowa kwota to ${Math.floor(q.sum / one)} ${plural(Math.floor(q.sum / one), "gra", "gry", "gier")} z dojazdem. Dni liczę od pierwszego przelewu.${late > 1 ? ` Wyciąg kończy się na przelewie z ${shortDate(q.last)}.` : ""}</p></div>
+    <p class="tiptext dim" style="margin-top:8px">${WIT ? "" : `Dotychczasowa kwota to ${Math.floor(q.sum / one)} ${plural(Math.floor(q.sum / one), "gra", "gry", "gier")} z dojazdem. `}Dni liczę od pierwszego przelewu.${late > 1 ? ` Wyciąg kończy się na przelewie z ${shortDate(q.last)}.` : ""}</p></div>
   ${q.miss.length ? `<div class="card"><h2>Brakuje przelewu z ${q.miss.length} ${plural(q.miss.length, "dnia", "dni", "dni")}</h2><p class="tiptext">${q.miss.slice(-6).map(shortDate).join(", ")}. Razem ${money(q.miss.length * q.day)}.</p></div>` : `<div class="card"><h2>Komplet przelewów</h2><p class="tiptext dim">Od ${shortDate(q.from)} do ${shortDate(q.last)} nie brakuje żadnego dnia.</p></div>`}
   <div class="card"><h2>Co się dzieje ze zdrowiem</h2>${QUIT.map(([d, t]) => slim(`${t}<small class="mini-sub" style="display:block">${d === 365 ? "po roku" : d === 1 ? "po 12 godzinach" : d === 14 ? "od 2 tygodni" : "od miesiąca"}</small>`, n >= d ? `<b class="good">jest</b>` : next[0] === d ? `za ${d - n} dni` : "")).join("")}<p class="mini-sub" style="margin-top:8px">Według Światowej Organizacji Zdrowia. To ogólne dane, nie Twoje badania.</p></div>`;
 }
@@ -41,7 +41,7 @@ function openDate(id, idea) {
     <div class="seg" id="dtR" style="margin:10px 0">${REPS.map(([v, n]) => `<button data-p="press" data-v="${v}" aria-pressed="${x.rep === v}">${n}</button>`).join("")}</div><button class="btn" data-p="datesave" data-a="${esc(id)}">Zapisz</button>${id ? `<button class="btn ghost" data-p="datedel" data-a="${esc(id)}" style="color:var(--red)">Usuń</button>` : ""}`);
 }
 function dateAsk() {
-  const today = isoDay(new Date()), x = dateList().find(([, x]) => x.d <= addDays(today, 7)); if (WIT || !x) return "";
+  const today = isoDay(new Date()), x = dateList().find(([, x]) => x.d <= addDays(today, 7)); if (!x) return "";
   return `<button class="banner" data-p="page" data-v="dates"><span class="q">${svg("bell")}</span><span>${esc(x[1].n)}: ${x[1].d < today ? "termin minął" : nearDay(x[1].d).toLowerCase()}</span>${svg("chevR")}</button>`;
 }
 function dateReminders() {

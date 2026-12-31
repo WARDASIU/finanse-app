@@ -236,7 +236,7 @@ function load() {
   }
   catch { return structuredClone(DEFAULT_STATE); }
 }
-function withDefaults(o) { const s = Object.assign(structuredClone(DEFAULT_STATE), o, { v: o.v || 1 }); s.ui = { ...structuredClone(UI0), ...s.ui }; return s; }
+function withDefaults(o) { if (WIT) witUi(o.ui); const s = Object.assign(structuredClone(DEFAULT_STATE), o, { v: o.v || 1 }); s.ui = { ...structuredClone(UI0), ...s.ui }; return s; }
 // paragony mają osobny klucz: przy codziennych zakupach to setki kB, których nie ma sensu przepisywać po każdym stuknięciu
 // SAVES mówi, czy dane zmieniły się od ostatniego liczenia; save(true) to zapis samego wyglądu
 function save(look) {
@@ -753,7 +753,7 @@ function render(nav) {
 
   syncReminders(); syncWatch(); selBar();
   const main = $("#main");
-  if (!ENRICHED.length && ui.view !== "settings" && !(WIT && ui.view === "overview" && (ui.page || ui.dash === "budget"))) { main.innerHTML = welcome(); return; }
+  if (!ENRICHED.length && ui.view !== "settings" && !(WIT && ui.view === "overview" && (ui.page || ui.dash === "budget"))) { main.innerHTML = welcome() + (WIT ? witGoal() + witMenu() : ""); return; }
   if (ui.page && !ui.catDetail) main.innerHTML = PAGES[ui.page]();
   else if (ui.view === "overview") main.innerHTML = ui.catDetail ? catDetailView(ui.catDetail) : ui.dash === "budget" ? budgetDesk() : overviewNow(nav === true);
   else if (ui.view === "list") main.innerHTML = listView();
@@ -1081,9 +1081,9 @@ function buildPlan(P, real) {
   if (real) months = fullMonthsBefore(cur, real); else if (fresh.length >= 3) months = fresh;
   if (months.length < 3) return { few: true };
   // ułożony budżet jest nadrzędny: plan, „na dziś” i podpowiedzi liczą z tych samych kwot co pulpit Budżet
-  const bv = !real && !P.raw && !P.guess && S.plan && P.goal === S.plan.goal && S.bud ? Fin.budgetAt(S.bud, cur < S.bud.start ? S.bud.start : cur) : null, lim = c => bv ? bv.env[c] ?? 0 : P.fix?.[c] ?? S.limits?.[c];
+  const bv = !real && !P.raw && !P.guess && S.plan && P.goal === S.plan.goal && S.bud && !WIT ? Fin.budgetAt(S.bud, cur < S.bud.start ? S.bud.start : cur) : null, wv = WIT && !real && S.bud ? Fin.budgetAt(S.bud, cur < S.bud.start ? S.bud.start : cur) : null, lim = c => bv ? bv.env[c] ?? 0 : P.fix?.[c] ?? (wv?.env[c] || S.limits?.[c]); // w Witaminka puste pole tabeli to brak limitu, a nie zero
   const often = c => list.filter(t => t.cat === c && t.amount < 0 && months.includes(monthKey(t.date))).length / months.length >= 3;
-  const rare = real ? [] : bv ? rareIn(bv.env) : RARE.filter(hasCat).concat(Object.keys(CATS).filter(c => CATS[c].custom && !CATS[c].income)).filter(c => !P.fix?.[c] && !S.limits?.[c] && !S.needs[c]?.length && !often(c));
+  const rare = real ? [] : bv ? rareIn(bv.env) : RARE.filter(hasCat).concat(Object.keys(CATS).filter(c => CATS[c].custom && !CATS[c].income)).filter(c => !lim(c) && !S.needs[c]?.length && !often(c));
   list = list.map(t => rare.includes(t.cat) ? { ...t, cat: "rare", cat0: t.cat } : t);
   const hist = months.map(m => sumBy(list, m)), now = sumBy(list, cur), proj = project(list, end).cats, need = P.goal / Fin.planMonths(P);
   // „nie tnij” dla kategorii ze wspólnej puli chroni jej część, resztę puli można ciąć
@@ -1156,7 +1156,7 @@ function planView() {
   ${done.length ? `<div class="card"><h2>Od startu: ${money(dsum)}</h2>${done.slice(-6).reverse().map(x => `<div class="field"><span>${monthName(x.m)}</span><b class="num ${x.v >= m.need ? "" : "bad"}">${money(x.v)}</b></div>`).join("")}<div class="mini-sub" style="margin-top:8px">Przychód z planu minus wydatki. Sprawdź, czy tyle naprawdę leży na koncie oszczędnościowym.</div></div>` : ""}
   ${w.length ? `<div class="card"><h2>Pilnuj teraz</h2>${w.slice(0, 5).map(x => watchRow(m, x)).join("")}</div>` : ""}
   <div class="card"><h2>Co zrobić</h2><ol class="steps">
-    <li><b>Odkładaj zaraz po wypłacie.</b> <button class="link" data-p="page" data-v="split">Podziel wypłatę</button> albo ustaw zlecenie stałe na ${money(order)}${pd ? `, np. ${Math.min(28, pd + 1)}. dnia miesiąca (wypłata przychodzi zwykle ok. ${pd}.)` : " dzień po wypłacie"}. Wydajesz wtedy to, co zostało, a nie odwrotnie.${NATIVE && !S.remind?.on ? ` <button class="link" data-remind="on">Przypominaj mi</button>` : ""}</li>
+    <li><b>Odkładaj zaraz po wypłacie.</b> ${WIT ? "Ustaw" : '<button class="link" data-p="page" data-v="split">Podziel wypłatę</button> albo ustaw'} zlecenie stałe na ${money(order)}${pd ? `, np. ${Math.min(28, pd + 1)}. dnia miesiąca (wypłata przychodzi zwykle ok. ${pd}.)` : " dzień po wypłacie"}. Wydajesz wtedy to, co zostało, a nie odwrotnie.${NATIVE && !S.remind?.on ? ` <button class="link" data-remind="on">Przypominaj mi</button>` : ""}</li>
     ${cuts.length ? `<li><b>Zacznij od największych cięć:</b> ${cuts.slice(0, 3).map(x => `${esc(planName(x.c).toLowerCase())} −${money(x.cut)}`).join(", ")} miesięcznie.</li>` : ""}
     <li><b>Najpierw poduszka, potem inwestowanie.</b> Częsta zasada to 3–6 miesięcy wydatków na koncie, z którego możesz wypłacić od ręki: u Ciebie ${money(Math.round(m.planned * 3 / 1000) * 1000)}–${money(Math.round(m.planned * 6 / 1000) * 1000)}.</li></ol></div>
   <div class="card"><h2>Budżet: ${money(m.planned)} miesięcznie</h2><p class="tiptext">Kwoty na kategorie, przesunięcia i kalkulator.</p><button class="btn ghost" data-p="page" data-v="budget">Otwórz budżet</button><div class="mini-sub" style="margin-top:8px">ZUS i podatek firmy pomijam, bo przychód jest na rękę.</div></div>`;
@@ -1246,7 +1246,7 @@ function openPlanEdit() {
   const P = S.plan || { income: planGuess(), goal: 50000 };
   openSheet("Cel oszczędzania", "Możesz go zmienić w każdej chwili.", `
     <div class="field"><span>Przychód na rękę, miesięcznie</span><input class="inp" id="plInc" type="number" inputmode="numeric" value="${P.income || ""}" style="width:120px"></div>
-    <p class="note" style="margin:4px 0 8px">Etat i firma razem, po ZUS i podatkach. Bez VAT z faktur.</p>
+    <p class="note" style="margin:4px 0 8px">${WIT ? "Wypłata i stałe dorywcze razem." : "Etat i firma razem, po ZUS i podatkach. Bez VAT z faktur."}</p>
     <div class="field"><span>Ile odłożyć</span><input class="inp" id="plGoal" type="number" inputmode="numeric" value="${P.goal}" style="width:120px"></div>
     <div class="seg" style="margin:8px 0">${[30000, 50000, 60000, 75000].map(g => `<button data-plgoal="${g}">${g / 1000} tys.</button>`).join("")}</div>
     <div class="field"><span>Do kiedy (puste: w 12 miesięcy)</span><input class="inp" id="plBy" type="month" value="${P.by || ""}" style="width:160px"></div>

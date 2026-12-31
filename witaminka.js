@@ -2,7 +2,7 @@
    Wybór wersji: localStorage "fh.ver" ("w" albo brak). Każda wersja ma swoje klucze danych (patrz KEY w app.js), więc przełączanie niczego nie miesza.
    S.wgrp = { kategoria: grupa } dla kategorii dodanych z tabeli; grupy: m = co miesiąc, o = okazje (kwota tylko na dany miesiąc), n = nieplanowane */
 const VERKEY = "fh.ver", WIT = (() => { try { return localStorage.getItem(VERKEY) === "w"; } catch { return false; } })(), KSUF = WIT ? ".w" : "";
-const WGRP = { m: "Co miesiąc", o: "Okazje i jednorazowe", n: "Nieplanowane" }, WTOOLS = ["forecast", "goals", "cash", "report"];
+const WGRP = { m: "Co miesiąc", o: "Okazje i jednorazowe", n: "Nieplanowane" }, WNOT = ["receipts", "games", "drives", "presets"]; // ekrany pod tenis, auto i paragony z Biedronki; resztę włącza się w Wygląd i pulpity
 const WICON = {
   cig: '<path d="M3 15h13v3H3zM19 15v3M21 15v3M17 11c0-2 2-2 2-4M20.5 11c0-1 .5-1 .5-3"/>',
   pump: '<path d="M8 10h8v11H8zM10 10V7h4v3M12 7V4h4"/>',
@@ -37,9 +37,16 @@ function witState() {
   return { who: "w", goneCats: { ...WGONE }, wgrp: {}, bud: { start, v: [{ from: start, income: 0, save: 0, reserve: 0, slack: 0, buffer: 0, cut: {}, env }], mv: {}, carry: {}, seen: {} } };
 }
 if (WIT) {
-  Object.assign(UI0, { theme: "sliwka", start: "budget", last: "budget", alert: 0, push: 0, hide: { menu: 1, tips: 1, savings: 1 } });
-  for (const k of ["budget", "year", "split", "plan", "tennis", "smoke"]) delete SECS[k];
+  Object.assign(UI0, { theme: "sliwka", start: "budget", last: "budget", alert: 0, push: 0, wv: 1, hide: { tips: 1, savings: 1, "t:invest": 1, "t:oki": 1 } });
+  for (const k of ["split", "tennis"]) delete SECS[k];
+  SECS.year = "Mój cel i plan roku";
 }
+// starsza Witaminka miała skróty zawsze ukryte: raz je odsłaniamy, resztę układu zostawiamy
+function witUi(u) { if (u && !u.wv) { u.hide = { ...u.hide, "t:invest": 1, "t:oki": 1 }; delete u.hide.menu; u.wv = 1; } return u; }
+// cel i skróty na pulpicie Budżet i na pustym przeglądzie, żeby były pod ręką także bez wpisów
+const witMenu = () => { const m = S.ui.hide.menu ? "" : planMenu(); return `<section class="sec"><div class="sec-h"><h2>Ekrany</h2><button class="link" data-p="page" data-v="looks">Dostosuj</button></div>${m || '<p class="mini-sub">Wszystkie skróty są ukryte.</p>'}</section>`; };
+const witGoal = () => S.ui.hide.year ? "" : yearStrip();
+function witStrip() { const d = witData(budNow()); return `<button class="moneystrip" data-p="desk" data-v="budget"><span><span class="k">${d.plan ? d.diff < 0 ? "Ponad budżet" : "W budżecie zostało" : "Budżet"}</span><span class="v ${d.plan && d.diff < 0 ? "bad" : ""}">${d.plan ? money(Math.abs(d.diff)) : "Wpisz kwoty"}</span></span><span></span>${svg("chevR")}</button>`; }
 // kategorie i reguły: woła app.js, zanim cokolwiek policzy
 function witCats(base) {
   const o = {}; Object.assign(ICON, WICON); Object.assign(o, WCATS);
@@ -66,6 +73,7 @@ function witDesk() {
   const group = g => { const l = d.rows.filter(x => x.g === g); return `<tr class="gh g-${g}"><th scope="colgroup" colspan="4">${WGRP[g]}</th></tr>${l.map(row).join("")}<tr class="ga"><td colspan="4"><button class="link" data-newcat="wit" data-id="${g}">${svg("plus")}Dodaj kategorię</button></td></tr>`; };
   return `<section class="sec hero">${guilloche()}<div class="lbl" style="position:relative">Przychody minus wydatki, ${MONTHS[+d.mo.slice(5, 7) - 1]}</div><div class="big ${rest < 0 ? "bad" : ""}">${fmtNum(rest).replace("-", "−")}<small>zł</small></div>
     <div class="incline"><span>Budżet <b data-cell="plan2">${wnum(d.plan)}</b></span><span>Wydane <b>${wnum(d.real)}</b></span></div></section>
+  ${witGoal()}
   <section class="sec"><div class="sec-h"><h2>Przychody</h2><button class="link" data-p="witinc" data-v="inc_salary">Dodaj wpływ</button></div>
     ${d.incs.map(x => `<button class="payrow" data-p="witinc" data-v="${x.c}" aria-label="Dodaj: ${esc(CATS[x.c].name)}"><span>${esc(CATS[x.c].name)}</span><span class="num">${wnum(x.v)} zł</span></button>`).join("")}${slim("<b>Łącznie</b>", `<b>${wnum(d.income)} zł</b>`)}</section>
   <section class="sec"><div class="sec-h"><h2>Podsumowanie wg kategorii</h2></div><p class="mini-sub" style="margin:0 0 8px">Wpisz budżet w pierwszej kolumnie. Stuknij nazwę, żeby zobaczyć płatności.</p>
@@ -73,6 +81,7 @@ function witDesk() {
     <tr class="total"><th scope="row">Łącznie</th>${cell("plan", d.plan)}${cell("real", d.real)}${cell("diff", d.diff, d.diff < 0)}</tr></tbody></table>
     <p class="mini-sub">Kwoty „${WGRP.m}” przechodzą na kolejne miesiące. Pozostałe dotyczą tylko tego miesiąca.</p>
     <button class="btn ghost" data-p="page" data-v="catman">Usuń kategorie albo przywróć</button></section>
+  ${witMenu()}
   ${ENRICHED.length ? "" : `<div class="card"><h2>Skąd wziąć wydatki</h2><p class="tiptext">Wpisuj je przyciskiem + albo wczytaj historię z ING.</p><button class="btn ghost" data-act="import">Wczytaj plik z ING</button></div>`}`;
 }
 // kwota na stałe (co miesiąc) zmienia budżet od tego miesiąca; jednorazowa i w minionym miesiącu działa tylko w nim

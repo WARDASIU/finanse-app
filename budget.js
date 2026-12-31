@@ -79,6 +79,7 @@ function budgetDesk() {
 const overBox = b => { const x = b.over[0], n = b.over.length - 1; return `<div class="warnbox over" role="alert">${svg("bell")}<div><b>${esc(planName(x.c))}: ${money(-x.left)} ponad limit</b><p>Wydane ${money(x.spent)} z ${money(x.limit)}.${n ? ` Przekroczone są też: ${b.over.slice(1).map(y => esc(planName(y.c))).join(", ")}.` : ""}</p><button class="btn" data-p="cover" data-v="${x.c}">Skąd to wziąć?</button></div></div>`; };
 // przycisk na pierwszym pulpicie
 function budStrip() {
+  if (WIT && S.bud) return witStrip();
   const b = S.bud && budState(budNow());
   const t = !b ? ["Budżet", "Ułóż swój budżet"] : b.over.length ? [`${esc(planName(b.over[0].c))} ponad limit`, money(-b.over[0].left)] : b.mo > calMonth() ? [`Budżet od ${shortDate(b.mo + "-01")}`, money(b.total)] : ["W budżecie zostało", money(b.left)];
   return `<button class="moneystrip" data-p="desk" data-v="budget"><span><span class="k">${t[0]}</span><span class="v ${b?.over.length || b?.left < 0 ? "bad" : ""}">${t[1]}</span></span><span>${b && b.cal ? `<span class="k">Możesz dziś</span><span class="v">${money(Math.max(0, b.daily))}</span>` : ""}</span>${svg("chevR")}</button>`;

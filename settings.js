@@ -42,7 +42,7 @@ Object.assign(ACT, {
   uihide: d => { if (S.ui.hide[d.v]) delete S.ui.hide[d.v]; else S.ui.hide[d.v] = 1; save(); render(); },
   uimove: d => { const o = secOrder(), i = o.indexOf(d.v), j = i + +d.a; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; S.ui.order = o; save(); render(); },
   uipush: () => { S.ui.push = S.ui.push ? 0 : 1; save(); render(); if (S.ui.push && !NATIVE.canNotify()) NATIVE.askNotify(); },
-  uireset: () => { const was = S.ui; S.ui = { ...S.ui, hide: {}, order: [], start: UI0.start, swipe: UI0.swipe, recent: UI0.recent }; save(); render(); toast("Układ domyślny", () => { S.ui = was; save(); render(); }); },
+  uireset: () => { const was = S.ui; S.ui = { ...S.ui, hide: structuredClone(UI0.hide), order: [], start: UI0.start, swipe: UI0.swipe, recent: UI0.recent }; save(); render(); toast("Układ domyślny", () => { S.ui = was; save(); render(); }); },
 });
 // przesunięcie palcem między pulpitami; start przy krawędzi zostawiamy systemowemu „wstecz”
 { let p = null;
